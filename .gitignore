@@ -24,3 +24,5 @@ captures/
 .kotlin/
 build-logic/.kotlin/
 build-proot-host/
+# Signierte Testdatei für SignatureVerifierTest (5 KB, offizielles Arch-ARM-Paket)
+!rootfs/src/test/resources/fixtures/*.pkg.tar.xz
