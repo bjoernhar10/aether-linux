@@ -1,0 +1,20 @@
+# Build-Artefakte
+build/
+*.o
+*.so
+*.apk
+*.aab
+
+# Android / Gradle (ab Phase 1)
+.gradle/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Heruntergeladene RootFS-Archive niemals einchecken
+*.tar.gz
+*.tar.xz
+rootfs/
