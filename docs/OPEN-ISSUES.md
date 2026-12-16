@@ -21,4 +21,4 @@
 | O-17 | Gradle-Wrapper ohne `distributionSha256Sum`: Die Prüfsumme ließ sich in der Umgebung nicht aus offizieller Quelle laden (Host gesperrt). Die CI prüft den Wrapper-JAR über `gradle/actions` | Prüfsumme von gradle.org eintragen | 1 |
 | O-18 | Status der Kindprozess-Beschränkung ist über öffentliche APIs nicht auslesbar; die App zeigt nur einen Hinweis. Später ggf. indirekte Erkennung (Prozess wird unerwartet mit SIGKILL beendet) | Phase 4 | 4 |
 | O-19 | UI nur in Deutsch; Englisch als Standardsprache + Übersetzungen fehlen | Phase 7 | 7 |
-| O-20 | CI-Workflow ist angelegt, aber noch nie auf GitHub gelaufen (Action-Versionen `@v4` gewählt; Stand der Actions nicht prüfbar) | erster CI-Lauf | 1 |
+| O-20 | ~~CI-Workflow noch nie auf GitHub gelaufen~~ – **erledigt**: erster Lauf auf `eaf3598` (push + pull_request) erfolgreich, siehe TESTLOG T-18 | – | 1 |

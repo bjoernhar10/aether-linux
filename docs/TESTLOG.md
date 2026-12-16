@@ -184,4 +184,10 @@ vollständig (keine lokal fehlenden Dateien).
 | App/Probe auf dem Alexa Tablet 12 Pro | Kein Gerätezugriff → Gate G1 |
 | `connectedDebugAndroidTest` | Kein Gerät; Emulator ohne KVM nicht betreibbar |
 | Sichtprüfung der UI (Screenshots) | Kein Emulator; keine Screenshot-Test-Bibliothek eingebunden |
-| CI-Lauf auf GitHub Actions | Workflow angelegt, läuft erst nach dem Push (O-20) |
+
+### T-18 – Erster CI-Lauf auf GitHub Actions (2026-12-16)
+
+- Commit `eaf3598`, Workflow `.github/workflows/android.yml`, Auslöser `push` und `pull_request` (PR #1)
+- Schritte: SDK/NDK/CMake-Installation, Probe `test-host`/`test-aarch64`, `./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest`
+- Ergebnis: beide Läufe **erfolgreich** (Job `build`: success)
+- Damit ist der Build auch außerhalb dieser Arbeitsumgebung (frischer Runner) reproduzierbar.
