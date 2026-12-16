@@ -50,7 +50,7 @@ Keine Analytics-, Crash-Reporting- oder Werbe-SDKs. Diagnosedaten (Probe, Logs) 
 lokal angezeigt und können vom Nutzer aktiv geteilt werden.
 
 ## ADR-008 – Projektinitialisierung „Docs + Probe zuerst“, Gradle-Projekt in Phase 1
-**Status:** angenommen
+**Status:** umgesetzt (Phase 1: Gradle-Projekt mit CI angelegt)
 **Kontext:** In der Phase-0-Umgebung sind Android SDK/NDK nicht verfügbar (Download-Hosts
 nicht erreichbar); ein ungetestetes Gradle-Gerüst einzuchecken wäre unseriös.
 **Entscheidung:** Phase 0 liefert Dokumentation und das nativ testbare Prüfprogramm.
@@ -65,3 +65,55 @@ Zielhardware ist AArch64-only; Arch ARM `aarch64`. Keine x86- oder armeabi-v7a-B
 **Status:** angenommen
 systemd kann unter PRoot nicht als PID 1 laufen. Aether startet `dbus-daemon --session`,
 PipeWire/WirePlumber und die Desktop-Sitzung direkt.
+
+## ADR-011 – targetSdk 36, compileSdk 37.2, minSdk 29
+**Status:** angenommen (Phase 1)
+**Kontext:** Die aktuellen AndroidX-/Compose-Bibliotheken (BOM 2026.12.00, Compose 1.13)
+verlangen beim Bauen compileSdk ≥ 37.1 (Build-Fehler `checkDebugAarMetadata`).
+**Entscheidung:** `targetSdk = 36` (Android 16, bestimmt das Laufzeitverhalten),
+`compileSdk = 37` mit Minor-Level 2 (stabile Plattform `android-37.2`, nur Compile-Zeit-API),
+`minSdk = 29` (ab Android 10 gilt dieselbe W^X-Politik; kleinere Werte bringen nichts).
+Lint-Hinweis `OldTargetApi` ist in `lint.xml` bewusst unterdrückt.
+
+## ADR-012 – Manuelle Dependency Injection statt Hilt/Koin
+**Status:** angenommen (Phase 1)
+**Kontext:** Wenige, langlebige Abhängigkeiten; AGP 9 mit eingebautem Kotlin; Hilt benötigt
+KSP/Annotation Processing und ein zusätzliches Gradle-Plugin.
+**Entscheidung:** Ein expliziter `AppContainer` (Interface + `DefaultAppContainer`) in
+`:app`, ViewModels über `viewModel { … }`-Initializer. Konstruktorinjektion überall, damit
+Klassen ohne Container testbar sind.
+**Konsequenzen:** Kein Codegenerator, schneller Build. Bei deutlich wachsendem Graph
+(Phase 4+) wird Hilt erneut bewertet.
+
+## ADR-013 – Kein JNI in Phase 1
+**Status:** angenommen (Phase 1)
+Prozessstart (`ProcessBuilder`), Seitengröße (`Os.sysconf`), ELF-Prüfung (Kotlin) und
+Speicherabfragen (`StatFs`, `ActivityManager`) brauchen kein JNI. JNI kommt erst, wo es
+unvermeidbar ist: PTY für das Terminal (Phase 3) und Display-Server (Phase 5).
+
+## ADR-014 – Native Programme als CMake-Executables mit Dateinamen `lib*.so`
+**Status:** angenommen (Phase 1)
+**Kontext:** Nur `lib*.so` aus `jniLibs` werden nach `nativeLibraryDir` extrahiert, dem
+einzigen Ort mit erlaubtem `execve()` (targetSdk ≥ 29).
+**Entscheidung:** `add_executable` mit `OUTPUT_NAME libaetherprobe.so`, Ausgabe in
+`CMAKE_LIBRARY_OUTPUT_DIRECTORY`; AGP paketiert und strippt die Datei wie eine Bibliothek.
+`packaging.jniLibs.useLegacyPackaging = true` erzwingt `extractNativeLibs=true`. Gebaut als
+PIE mit `-z max-page-size=16384` (16-KB-Seiten) und `-z noexecstack`. Dieselbe Methode wird
+in Phase 2 für `libproot.so` und `libproot-loader.so` verwendet.
+**Verifiziert:** APK-Inhalt mit `file`/`llvm-readelf`/`apkanalyzer` geprüft (TESTLOG T-12).
+
+## ADR-015 – Modulschnitt: reine JVM-Logik, dünne Android-Schicht
+**Status:** angenommen (Phase 1)
+13 Gradle-Module nach Verantwortung (ARCHITECTURE.md §8). Logik liegt in reinen
+Kotlin/JVM-Modulen (schnelle Unit-Tests ohne Emulator); Android-Bibliotheken
+(`:storage`, `:compat`, `:runtime:nativeprobe`) kapseln nur Plattformzugriffe.
+Gemeinsame Build-Konfiguration in `build-logic/` (Convention-Plugins), Versionen in
+`gradle/libs.versions.toml`.
+
+## ADR-016 – Keine Berechtigungen, keine Sicherung von App-Daten
+**Status:** angenommen (Phase 1)
+Die App fordert in Phase 1 keine Berechtigung an (auch nicht `INTERNET`). Cloud-Backup und
+Gerät-zu-Gerät-Übertragung sind über `dataExtractionRules`/`fullBackupContent` vollständig
+ausgeschlossen (`allowBackup=false` allein wirkt ab Android 12 nicht mehr auf D2D-Transfers).
+Versteckte Systemeinstellungen (z. B. der Phantom-Prozess-Schalter) werden nicht gelesen –
+nur öffentliche APIs.

@@ -17,4 +17,9 @@ captures/
 # Heruntergeladene RootFS-Archive niemals einchecken
 *.tar.gz
 *.tar.xz
-rootfs/
+# (RootFS-Verzeichnisse entstehen nur auf dem Gerät; kein Ignore-Muster nötig –
+#  „rootfs/“ würde das Gradle-Modul :rootfs ausschließen.)
+
+# Kotlin/Gradle-Caches
+.kotlin/
+build-logic/.kotlin/

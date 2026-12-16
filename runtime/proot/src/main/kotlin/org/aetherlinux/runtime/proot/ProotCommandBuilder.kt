@@ -1,0 +1,48 @@
+package org.aetherlinux.runtime.proot
+
+import java.io.File
+import org.aetherlinux.runtime.api.GuestCommand
+import org.aetherlinux.runtime.api.LaunchSpec
+
+/**
+ * Übersetzt einen [GuestCommand] in eine PRoot-Kommandozeile.
+ * Reine Funktion – vollständig auf dem Host testbar.
+ */
+object ProotCommandBuilder {
+
+    /** Minimale, deterministische Gast-Umgebung (die Android-Umgebung wird nicht vererbt). */
+    val BASE_GUEST_ENVIRONMENT = mapOf(
+        "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin",
+        "HOME" to "/root",
+        "TERM" to "xterm-256color",
+        "LANG" to "C.UTF-8",
+        "TMPDIR" to "/tmp",
+    )
+
+    fun build(config: ProotConfig, rootfs: File, command: GuestCommand): LaunchSpec {
+        require(rootfs.isAbsolute) { "rootfs must be absolute" }
+        val args = buildList {
+            add("--rootfs=${rootfs.path}")
+            if (config.fakeRoot) add("--root-id")
+            if (config.linkToSymlink) add("--link2symlink")
+            if (config.emulateSysVIpc) add("--sysvipc")
+            if (config.killOnExit) add("--kill-on-exit")
+            config.bindings.forEach { add("--bind=${it.toArgument()}") }
+            add("--cwd=${command.workingDirectory}")
+            // Gast-Umgebung explizit über env(1) setzen, damit nichts von Android durchsickert.
+            add("/usr/bin/env")
+            add("-i")
+            (BASE_GUEST_ENVIRONMENT + command.environment).forEach { (k, v) -> add("$k=$v") }
+            addAll(command.argv)
+        }
+        return LaunchSpec(
+            executable = config.prootExecutable,
+            arguments = args,
+            environment = mapOf(
+                "PROOT_LOADER" to config.loaderExecutable.path,
+                "PROOT_TMP_DIR" to config.tmpDirectory.path,
+            ),
+            inheritEnvironment = false,
+        )
+    }
+}

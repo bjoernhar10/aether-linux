@@ -30,10 +30,12 @@ make test-aarch64     # ARM64-Build unter qemu-aarch64-static
 make android NDK=/pfad/zum/android-ndk   # erzeugt build/libaetherprobe.so
 ```
 
-Auf dem Gerät wird die Sonde in Phase 1 als `libaetherprobe.so` in die APK
-gepackt (`jniLibs/arm64-v8a/`), aus `nativeLibraryDir` gestartet und mit
-`filesDir` als Arbeitsverzeichnis aufgerufen. Die Ausgabe wird in der App
-angezeigt und kann geteilt werden – nichts wird automatisch übertragen.
+Seit Phase 1 baut das Gradle-Modul `:runtime:nativeprobe` diese Quelle per
+NDK/CMake als `libaetherprobe.so` und packt sie in die APK (`lib/arm64-v8a/`).
+Die App startet sie aus `nativeLibraryDir` mit `filesDir/probe-work` als
+Arbeitsverzeichnis (Bildschirm „Runtime“, Kompatibilitätsprüfung). Die Ausgabe
+wird angezeigt und kann geteilt werden – nichts wird automatisch übertragen.
+`tools/probe/aether-probe.c` bleibt die einzige Quelle.
 
 > Hinweis: Unter `qemu-aarch64-static` sind `ptrace`, `execve` fremder Binaries
 > und User-Namespaces nicht aussagekräftig (qemu-user emuliert sie nicht).

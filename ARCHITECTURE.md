@@ -1,6 +1,6 @@
 # Architektur – Aether Linux
 
-Stand: Phase 0 (Entwurf). Grundlage: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
+Stand: Phase 1 (technische Grundlage implementiert, §8). Grundlage: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 Entscheidungen mit Begründung: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 1. Überblick
@@ -135,3 +135,55 @@ Android Surface  ◄── X11-Server (in der App, rendert in Surface, empfängt
 - CI über GitHub Actions (SDK/NDK dort verfügbar); reproduzierbare Builds anstreben.
 - Vertrieb: GitHub Releases, F-Droid; Google Play/Amazon Appstore optional später
   (Policy für `specialUse`-FGS und Codeausführung prüfen, OPEN-ISSUES O-08).
+
+## 8. Modulstruktur (Phase 1)
+
+Umgesetzt als Gradle-Multimodulprojekt. Reine Kotlin/JVM-Module enthalten die
+Logik und sind ohne Android-Gerät testbar; Android-Bibliotheken kapseln nur die
+Plattformzugriffe.
+
+| Verantwortung | Modul | Typ | Inhalt (Phase 1) |
+|---|---|---|---|
+| Android UI | `:app` | Android-App | Compose/Material 3, NavigationRail (≥ 600 dp) bzw. NavigationBar, ViewModels (StateFlow), `AppContainer` (DI) |
+| Gemeinsame Basis | `:core:common` | JVM | `DispatcherProvider`, `Logger`, `ByteSize` |
+| Linux Runtime | `:runtime:api` | JVM | `LaunchSpec`, `ProcessRunner`, `LinuxRuntime`, `GuestCommand`, `RuntimeAvailability` |
+| Process Management | `:runtime:process` | JVM | `JvmProcessRunner` (nebenläufiges Lesen, Timeout, Abbruch), `ProcessSupervisor` (Zählung für Phantom-Limit) |
+| PRoot Integration | `:runtime:proot` | JVM | `ProotConfig`, `ProotCommandBuilder`, `ProotRuntime` (meldet „nicht paketiert“ bis Phase 2) |
+| Natives Testprogramm | `:runtime:nativeprobe` | Android + NDK | CMake-Build von `tools/probe/aether-probe.c` → `libaetherprobe.so`; `ElfInspector`, `ProbeReport`, `NativeProbeRunner` |
+| Terminal Engine | `:engine:terminal` | JVM | `TerminalEngine`/`TerminalSession`-Schnittstellen, `TerminalSize` |
+| Desktop Engine | `:engine:desktop` | JVM | `DesktopEngine`-Schnittstelle, `DisplayModeCalculator` |
+| RootFS Management | `:rootfs` | JVM | `RootfsSource` (Arch Linux ARM), `ArchiveEntryPolicy` (Path-Traversal-Schutz), `RootfsManager`-Schnittstelle |
+| Storage Management | `:storage` | Android | `AppPaths` (einzige Pfadquelle, `lib*.so`-Regel), `StorageInfo` (StatFs) |
+| Instance Management | `:instance` | JVM | `Instance`, `FileInstanceRepository` (JSON, atomares Schreiben, StateFlow) |
+| Backup Management | `:backup` | JVM | `BackupManifest`, `BackupNaming`, `BackupManager`-Schnittstelle |
+| Device Compatibility | `:compat` | Android | `AndroidDeviceFactsCollector` (nur öffentliche APIs), `CompatibilityEvaluator` (reine Bewertung), `CompatibilityChecker` |
+
+Abhängigkeiten (vereinfacht, Pfeil = „hängt ab von“):
+
+```
+app ──► compat ──► runtime:nativeprobe ──► runtime:api ──► core:common
+ │        └──────► storage ──────────────────────────────► core:common
+ ├──► runtime:process ──► runtime:api
+ ├──► runtime:proot ────► runtime:api
+ ├──► instance, rootfs, backup, engine:terminal, engine:desktop ──► core:common
+```
+
+Zuordnung zu den Begriffen aus §1/§2: `RuntimeBackend` = `LinuxRuntime`,
+`ProotBackend` = `ProotRuntime`, `ProcessSupervisor` wie beschrieben.
+`SessionService`, Display-Server und Bridges folgen ab Phase 3–5.
+
+### Runtime-Prototyp (Ablauf)
+
+1. `NativeProbeRunner.verifyPackaging()` prüft `nativeLibraryDir/libaetherprobe.so`:
+   vorhanden, ausführbar, ELF64 Little Endian, `e_machine = 183` (AArch64), `e_type = DYN` (PIE).
+2. Start mit `--noop` über `JvmProcessRunner` (leere Umgebung, Timeout) – beweist,
+   dass `execve()` aus `nativeLibraryDir` funktioniert.
+3. Messlauf mit Arbeitsverzeichnis `filesDir/probe-work` (wird danach gelöscht);
+   `ProbeReport` wertet die Ausgabe aus, `CompatibilityEvaluator` bewertet sie.
+
+### Build-Konfiguration
+
+- `build-logic/`: Convention-Plugins `aether.jvm.library`, `aether.android.library`,
+  `aether.android.compose`, `aether.android.application`.
+- `gradle/libs.versions.toml`: alle Versionen, inkl. `compileSdk`/`targetSdk`/`minSdk`/NDK.
+- AGP 9.5.3 mit eingebautem Kotlin, Kotlin 2.5.0, Gradle 9.9.4, Compose-BOM 2026.12.00.

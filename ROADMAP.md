@@ -4,19 +4,27 @@ Jede Phase endet mit einem **Gate**: messbaren Kriterien, die auf dem Zielgerät
 (Alexa Tablet 12 Pro, Android 16) erfüllt sein müssen, bevor die nächste Phase beginnt.
 Scheitert ein Gate, greifen die Alternativen aus [docs/RISKS.md](docs/RISKS.md).
 
-## Phase 0 – Machbarkeit & Grundlagen ✅ (abgeschlossen, dieser Stand)
+## Phase 0 – Machbarkeit & Grundlagen ✅ (abgeschlossen)
 
 - [x] Repository analysiert (leer bis auf LICENSE GPLv3) und initialisiert
 - [x] Recherche: Sandbox, SELinux, W^X, ptrace, Prozesse, Android 16, ARM64, RootFS
 - [x] README, ARCHITECTURE, ROADMAP, FEASIBILITY, RISKS, DECISIONS, OPEN-ISSUES, TESTLOG
 - [x] `tools/probe`: Machbarkeits-Sonde, getestet auf x86_64 und aarch64 (qemu-user)
 
-## Phase 1 – Android-Grundgerüst & Messung auf dem Gerät
+## Phase 1 – Android-Grundgerüst & Messung auf dem Gerät 🔶 (Code fertig, Gate G1 offen)
 
-- Gradle-/Kotlin-Projekt (minSdk 29, targetSdk 36, nur arm64-v8a), CI mit GitHub Actions
-- `aether-probe` per NDK als `libaetherprobe.so` bauen und in die APK packen
-- Diagnose-Bildschirm: Probe starten, Ergebnis anzeigen/teilen (kein automatischer Upload)
-- Erkennung „Beschränkungen für untergeordnete Prozesse“ + Anleitung zu den Entwickleroptionen
+- [x] Gradle-/Kotlin-Projekt (minSdk 29, targetSdk 36, compileSdk 37.2, nur arm64-v8a),
+      Kotlin DSL, Version Catalog, Convention-Plugins
+- [x] Modulare Architektur (13 Module, siehe ARCHITECTURE.md §8)
+- [x] Jetpack Compose + Material 3, MVVM mit StateFlow, manuelle DI
+- [x] `aether-probe` per NDK/CMake als `libaetherprobe.so` gebaut und in die APK gepackt
+      (PIE, AArch64, 16-KB-Ausrichtung, `extractNativeLibs=true`)
+- [x] Runtime-Prototyp: Paketierungsprüfung (ELF-Kopf), Start aus `nativeLibraryDir`,
+      Messlauf, Ergebnis anzeigen/teilen (kein automatischer Upload)
+- [x] Gerätekompatibilitätsprüfung inkl. Hinweis auf Kindprozess-Beschränkung
+- [x] CI-Workflow (GitHub Actions): Build, Unit-Tests, Lint, Probe
+- [ ] Instrumentierungstest `NativeProbeInstrumentedTest` auf dem Tablet ausführen
+- [ ] Ergebnisse vom Tablet in TESTLOG eintragen
 
 **Gate G1:** Auf dem Tablet gilt `wx_execve_writable=denied`, `wx_mmap_exec_writable=ok`,
 Start aus `nativeLibraryDir` ok, `ptrace_syscall_trace=ok`. Seitengröße und

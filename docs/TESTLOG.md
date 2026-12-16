@@ -84,3 +84,104 @@ Gelesen bzw. per Suchauszug geprüft (Details und URLs in FEASIBILITY.md):
 | Build von PRoot (Termux-Fork) für Host/Android | Build des heruntergeladenen Fremdcodes wurde in der Umgebung nicht freigegeben; Quellcode wurde geklont, aber nicht gebaut oder ausgeführt |
 | Arch-Linux-ARM-Tarball laden/entpacken | `archlinuxarm.org` aus der Umgebung nicht erreichbar |
 | Gradle-/APK-Build | Android SDK nicht verfügbar (ADR-008) |
+
+---
+
+## Phase 1 – 2026-12-16
+
+### Umgebung
+
+- Cloud-Entwicklungscontainer, x86_64, 4 Kerne, 15 GB RAM, **ohne** `/dev/kvm` / Hardware-Virtualisierung
+- OpenJDK 21.0.13, Gradle 9.9.4 (Wrapper), AGP 9.5.3, Kotlin 2.5.0, Compose-BOM 2026.12.00
+- Android SDK: `platforms;android-36`, `platforms;android-37.2`, `ndk;30.0.16248370` (r30), `cmake;4.1.2`
+- Für den SDK-Download wurde die Netzwerkfreigabe von `dl.google.com` (eigene Umgebung „aether-linux“) eingerichtet
+- **Kein** Android-Gerät, **kein** Emulator (ohne KVM nicht lauffähig)
+
+### T-10 Gradle-Build (Debug, Release)
+
+`./gradlew assembleDebug assembleRelease` → **BUILD SUCCESSFUL**.
+
+Behobene Fehler auf dem Weg dorthin:
+
+| Fehler | Ursache | Behebung |
+|---|---|---|
+| `Unresolved reference 'kotlinx'` in `:engine:*`, `:rootfs` | Coroutines-Abhängigkeit fehlte | `api(project(":core:common"))` |
+| `checkDebugAarMetadata`: compileSdk 37 erforderlich | Compose 1.13 / material3 1.5 | compileSdk 37 (ADR-011) |
+| `checkDebugAarMetadata`: compileSdk 37.1 erforderlich | foundation 1.13.1 | `compileSdk { release(37) { minorApiLevel = 2 } }` |
+| „Unable to strip libaetherprobe.so“ (androidTest) | Bibliotheksmodule ohne `ndkVersion` suchten NDK 28.2 | `ndkVersion` zentral im Convention-Plugin |
+| Modul `:rootfs` wäre nicht eingecheckt worden | `.gitignore`-Muster `rootfs/` aus Phase 0 | Muster entfernt (Kommentar in `.gitignore`) |
+
+Ergebnis: Debug-APK 35 MB (unminifiziert), Release-APK 2,1 MB (R8, unsigniert).
+
+### T-11 Unit-Tests
+
+`./gradlew test` → **57 Tests, 0 Fehler, 0 übersprungen** (eindeutige Testfälle).
+
+| Modul | Tests | Schwerpunkt |
+|---|---|---|
+| `:core:common` | 2 | Byte-Formatierung |
+| `:runtime:api` | 4 | Validierung von `LaunchSpec`/`GuestCommand` |
+| `:runtime:process` | 7 | echte Prozesse über `/bin/sh`: Exit-Code, stdout/stderr, leere Umgebung, Timeout-Kill, Enkelprozess hält Pipes offen (kein Hänger), Startfehler, 20 000 Zeilen ohne Verklemmung, Streaming-Reihenfolge |
+| `:runtime:proot` | 5 | exakte PRoot-Kommandozeile, Bind-Validierung, „nicht paketiert“ |
+| `:runtime:nativeprobe` | 8 | ELF-Parser (synthetisch + Host-Binary), Probe-Parser, Prototyp-Ablauf mit Fake-Programm und Host-ELF |
+| `:engine:terminal` | 3 | Zellberechnung |
+| `:engine:desktop` | 3 | Auflösung/Skalierung (u. a. 2800×1840 @ 280 dpi) |
+| `:rootfs` | 5 | Path-Traversal-Schutz, Symlink-Regeln, Abschlussmarker |
+| `:storage` | 4 | Pfadableitung, `lib*.so`-Regel, Traversal-Schutz |
+| `:instance` | 5 | atomare JSON-Persistenz, Reload, defekte Datei, Id-Ableitung |
+| `:backup` | 2 | Dateinamen (UTC) |
+| `:compat` | 6 | Bewertung: Zielgerät-Profil, fehlendes ARM64, verweigertes mmap-exec, fehlgeschlagene Ausführung, ältere Android-Version, knappe Ressourcen |
+| `:app` | 3 | ViewModels (StateFlow, Fehlerpfad), Teilen-Text |
+
+### T-12 APK-Inhalt (Paketierung des nativen Testprogramms)
+
+Geprüft mit `unzip`, `file`, `llvm-readelf` (NDK) und `apkanalyzer`:
+
+```
+lib/arm64-v8a/libaetherprobe.so: ELF 64-bit LSB pie executable, ARM aarch64,
+    interpreter /system/bin/linker64, stripped
+Type: DYN   Machine: AArch64   LOAD-Ausrichtung 0x4000 (16 KB)   GNU_STACK RW (nicht ausführbar)
+<uses-sdk minSdkVersion="29" targetSdkVersion="36" />
+android:extractNativeLibs="true"   android:allowBackup="false"   dataExtractionRules gesetzt
+Berechtigungen: nur org.aetherlinux.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (app-intern, AndroidX)
+```
+
+Gilt für Debug- und Release-APK. Nur die ABI `arm64-v8a` ist enthalten.
+
+### T-13 Android-Lint
+
+`./gradlew lint` (mit `checkDependencies`) → **No issues found**.
+Behoben: `DataExtractionRules` (Sicherungsregeln ergänzt), `UnusedAttribute`
+(`enableOnBackInvokedCallback` entfernt – bei targetSdk 36 Standard).
+Bewusst unterdrückt (`lint.xml`): `OldTargetApi` (ADR-011), `ChromeOsAbiSupport` (ADR-009).
+
+### T-14 Instrumentierungstests
+
+`./gradlew assembleDebugAndroidTest` → baut. **Nicht ausgeführt** (kein Gerät/Emulator).
+
+### T-15 NDK-Kompilat unter qemu-aarch64
+
+`aether-probe.c` mit NDK r30 (`aarch64-linux-android29-clang -static -Werror`) gebaut und
+unter `qemu-aarch64-static` ausgeführt → Exit 0, vollständige Ausgabe (47 Zeilen).
+Belegt, dass der Code mit Bionic korrekt kompiliert und auf AArch64 läuft. Die Messwerte
+selbst sind (wie in T-03) qemu-Artefakte und keine Android-Aussage.
+
+### T-16 Frischer Klon
+
+`git clone` des Commits in ein leeres Verzeichnis, dann
+`./gradlew clean assembleDebug assembleRelease test lint assembleDebugAndroidTest`
+ohne Configuration-Cache → **BUILD SUCCESSFUL**, Lint ohne Befund. Das Repository ist
+vollständig (keine lokal fehlenden Dateien).
+
+### T-17 Prüfprogramm (Regression)
+
+`make -C tools/probe test-host test-aarch64` → beide Läufe vollständig, unverändert zu T-02/T-03.
+
+### Nicht durchgeführt (mit Grund)
+
+| Test | Grund |
+|---|---|
+| App/Probe auf dem Alexa Tablet 12 Pro | Kein Gerätezugriff → Gate G1 |
+| `connectedDebugAndroidTest` | Kein Gerät; Emulator ohne KVM nicht betreibbar |
+| Sichtprüfung der UI (Screenshots) | Kein Emulator; keine Screenshot-Test-Bibliothek eingebunden |
+| CI-Lauf auf GitHub Actions | Workflow angelegt, läuft erst nach dem Push (O-20) |
