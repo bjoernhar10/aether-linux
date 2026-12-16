@@ -1,5 +1,9 @@
 package org.aetherlinux.session
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Looper
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -9,22 +13,34 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.aetherlinux.engine.terminal.TerminalState
+import org.aetherlinux.engine.terminal.GuestTerminalSession
+import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.linux.ForegroundRequests
 import org.aetherlinux.linux.LinuxManager
 import org.aetherlinux.runtime.api.GuestCommand
 import org.aetherlinux.runtime.api.GuestUser
+import org.aetherlinux.runtime.linux.GuestUsers
 import org.aetherlinux.runtime.process.ProcessTree
 
-/** Verwaltet alle interaktiven Sitzungen der App. */
+/**
+ * Verwaltet alle interaktiven Terminal-Sitzungen der App. Sitzungen gehören
+ * zum Anwendungsprozess, nicht zu einem Bildschirm: Navigation, Tab-Wechsel
+ * und Konfigurationsänderungen beenden sie nicht. Solange eine Sitzung läuft,
+ * hält ein Foreground Service den Prozess am Leben (ADR-026).
+ *
+ * Alle öffentlichen Methoden müssen auf dem Main-Thread aufgerufen werden
+ * (Vorgabe der Termux-Engine, ADR-027).
+ */
 class SessionManager(
+    private val context: Context,
     private val linux: LinuxManager,
     private val foreground: ForegroundRequests,
+    private val settings: TerminalSettingsStore,
     private val scope: CoroutineScope,
     private val processTree: ProcessTree = ProcessTree(),
 ) {
-    private val _sessions = MutableStateFlow<List<LinuxSession>>(emptyList())
-    val sessions: StateFlow<List<LinuxSession>> = _sessions.asStateFlow()
+    private val _sessions = MutableStateFlow<List<GuestTerminalSession>>(emptyList())
+    val sessions: StateFlow<List<GuestTerminalSession>> = _sessions.asStateFlow()
 
     /** Anzahl der Host-Prozesse aller Sitzungen (PRoot + Gast-Prozesse). */
     private val _processCount = MutableStateFlow(0)
@@ -32,10 +48,25 @@ class SessionManager(
 
     private var nextId = 1
 
+    private val callbacks = object : GuestTerminalSession.Callbacks {
+        override fun onFinished(session: GuestTerminalSession, exitCode: Int) {
+            foreground.release(key(session))
+        }
+
+        override fun onCopyToClipboard(session: GuestTerminalSession, text: String) {
+            context.getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText("Aether Linux Terminal", text))
+        }
+
+        override fun onPasteRequested(session: GuestTerminalSession) {
+            clipboardText()?.let(session::paste)
+        }
+    }
+
     init {
         scope.launch {
             while (isActive) {
-                val running = _sessions.value.filter { it.state.value is TerminalState.Running }
+                val running = _sessions.value.filter { it.isRunning }
                 _processCount.value = if (running.isEmpty()) 0 else {
                     val snapshot = runCatching { processTree.snapshot() }.getOrDefault(emptyList())
                     running.sumOf { 1 + processTree.descendantsOf(it.pid, snapshot).size }
@@ -46,42 +77,83 @@ class SessionManager(
     }
 
     /**
-     * Öffnet eine Sitzung. [script] = `null` startet eine Login-Shell, sonst
-     * läuft das Skript in einer Login-Shell und die Sitzung bleibt danach offen.
+     * Öffnet und startet eine Sitzung. [script] = `null` startet die
+     * Login-Shell des Benutzers (aus /etc/passwd: bash, zsh oder fish), sonst
+     * läuft das Skript in bash und die Sitzung wechselt danach in die
+     * Login-Shell, damit die Ausgabe lesbar bleibt.
      */
-    fun open(instanceId: String, user: GuestUser, title: String, script: String? = null, columns: Int = 80, rows: Int = 24): LinuxSession {
-        val command = if (script == null) {
-            GuestCommand.loginShell(user)
+    fun open(instanceId: String, user: GuestUser, title: String, script: String? = null): GuestTerminalSession {
+        checkMainThread()
+        val environment = linux.environment(instanceId)
+        // Aktuelle Login-Shell lesen (kann in der App oder im Gast geändert worden sein).
+        val guestUser = GuestUsers.find(environment.files, user.name) ?: user
+        val shell = guestUser.shell
+        val argv = if (script == null) {
+            listOf(shell, "--login")
         } else {
-            // Nach dem Skript in eine interaktive Shell wechseln, damit die Ausgabe lesbar bleibt.
-            GuestCommand(listOf(user.shell, "--login", "-c", "$script; echo; echo \"[Exit \$?] – Shell bleibt geöffnet\"; exec ${user.shell} --login"), user)
+            listOf(
+                "/bin/bash", "--login", "-c",
+                "$script; echo; echo \"[Exit \$?] – Shell bleibt geöffnet\"; exec $shell --login",
+            )
         }
-        val spec = linux.environment(instanceId).launchSpec(command, timeout = 3650.days)
-        val key = "session-${nextId}"
-        foreground.acquire(key)
-        val session = try {
-            LinuxSession(nextId++, instanceId, title, spec, columns, rows) { ended ->
-                foreground.release("session-${ended.id}")
-            }
-        } catch (e: Exception) {
-            foreground.release(key)
-            throw e
-        }
+        val command = GuestCommand(argv, guestUser, environment = TERMINAL_ENVIRONMENT)
+        val spec = environment.launchSpec(command, timeout = 3650.days)
+        val session = GuestTerminalSession(
+            id = nextId++,
+            instanceId = instanceId,
+            userName = guestUser.name,
+            label = title,
+            spec = spec,
+            transcriptRows = settings.settings.value.scrollbackLines,
+            callbacks = callbacks,
+        )
+        foreground.acquire(key(session))
         _sessions.update { it + session }
+        // Sofort starten: Auch ein nie angezeigter Hintergrund-Tab führt sein Skript aus.
+        session.start()
         return session
     }
 
-    fun close(session: LinuxSession) {
+    /** Neue Sitzung desselben Benutzers in derselben Instanz (neuer Tab, Teilung). */
+    fun openLike(template: GuestTerminalSession): GuestTerminalSession {
+        val files = linux.environment(template.instanceId).files
+        val user = GuestUsers.find(files, template.userName) ?: GuestUser.ROOT
+        return open(template.instanceId, user, user.name)
+    }
+
+    fun find(id: Int?): GuestTerminalSession? = _sessions.value.firstOrNull { it.id == id }
+
+    /** Beendet eine Sitzung (SIGHUP, dann SIGKILL) und entfernt ihren Tab. */
+    fun close(session: GuestTerminalSession) {
+        checkMainThread()
         session.terminate()
+        foreground.release(key(session))
         _sessions.update { list -> list - session }
     }
 
-    /** Entfernt beendete Sitzungen aus der Liste. */
-    fun removeExited() = _sessions.update { list -> list.filter { it.state.value is TerminalState.Running } }
-
+    /** Beendet alle Sitzungen (Benachrichtigungsaktion „Alles beenden“). */
     fun terminateAll() {
         _sessions.value.forEach { it.terminate() }
     }
 
-    fun runningCount(): Int = _sessions.value.count { it.state.value is TerminalState.Running }
+    fun runningCount(): Int = _sessions.value.count { it.isRunning }
+
+    fun clipboardText(): String? {
+        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun key(session: GuestTerminalSession) = "session-${session.id}"
+
+    private fun checkMainThread() =
+        check(Looper.myLooper() == Looper.getMainLooper()) { "SessionManager must be used on the main thread" }
+
+    companion object {
+        /**
+         * Terminal-Variablen jeder Sitzung. TERM=xterm-256color setzt bereits
+         * PRoot (ProotCommandBuilder); COLORTERM meldet True Color (Termux-Engine: 24 Bit).
+         */
+        val TERMINAL_ENVIRONMENT = mapOf("COLORTERM" to "truecolor")
+    }
 }

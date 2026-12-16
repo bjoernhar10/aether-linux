@@ -28,9 +28,11 @@ include(":runtime:proot")
 include(":runtime:nativeprobe")
 include(":runtime:prootnative")
 include(":runtime:linux")
-include(":runtime:pty")
+
 // Engines
 include(":engine:terminal")
+include(":engine:terminal-emulator")
+include(":engine:terminal-view")
 include(":engine:desktop")
 // Daten- und Lebenszyklusverwaltung
 include(":rootfs")

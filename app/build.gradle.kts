@@ -54,7 +54,7 @@ dependencies {
     implementation(project(":runtime:nativeprobe"))
     implementation(project(":runtime:prootnative"))
     implementation(project(":runtime:linux"))
-    implementation(project(":runtime:pty"))
+    implementation(project(":engine:terminal-view"))
     implementation(project(":engine:terminal"))
     implementation(project(":engine:desktop"))
     implementation(project(":rootfs"))

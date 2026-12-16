@@ -42,17 +42,41 @@ deshalb PRoot und dessen ELF-Loader als `lib*.so` in der APK aus. PRoot fängt j
 die unveränderten Arch-Binaries, ohne dass Android einen direkten `execve()` auf
 eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
-## Was funktioniert (Phase 2)
+## Was funktioniert (Phase 2 und 3)
 
 - Instanz anlegen: Download (Fortschritt, Fortsetzung, Spiegel-Ausweichen), Signaturprüfung,
   sicheres Entpacken, Konfiguration, Ersteinrichtung (Keyring, `pacman -Syu`, Benutzer)
-- Terminal mit mehreren Sitzungen (Tabs), Hardware-Tastatur, Sondertastenleiste,
-  Kopieren/Einfügen, Scrollback; Sitzungen laufen im Foreground Service weiter
+- Terminal (Phase 3, Termux-Engine): echtes PTY, xterm-256color mit 256 Farben und
+  True Color, UTF-8/Unicode inkl. breiter Zeichen, Scrollback (bis 50 000 Zeilen),
+  Maus (Rad, Rechtsklick-Menü, Mittelklick-Einfügen, Maus-Reporting für tmux/htop/Neovim),
+  Textauswahl, Kopieren/Einfügen (Bracketed Paste), Tabs, zwei Bereiche nebeneinander
+  oder untereinander, Schriftgröße per Tastatur/Pinch, mitgelieferte Nerd Font
+  (JetBrains Mono, OFL) oder eigene TTF/OTF; bash, zsh, fish als Login-Shell wählbar.
+  Sitzungen laufen bei Navigation und im Hintergrund (Foreground Service) weiter
+- Physische Tastatur (auch deutsches QWERTZ, AltGr, Akzent-Tottasten): Strg, Alt, Umschalt,
+  Esc, Tab, F1–F12, Pfeile, Pos1/Ende, Bild↑/↓ gehen unverändert an das Programm; mit
+  angeschlossener Tastatur erscheint keine Bildschirmtastatur
 - root- und Benutzer-Sitzungen (`useradd` im Gast), Prozessanzahl gegen das Phantom-Limit
 - Selbsttest in der App: `uname -m`, `os-release`, pacman, DNS, HTTPS, Prozesse/Signale,
   Paketinstallation, Persistenz, Benutzer – Ergebnis teilbar
 - „Entwicklerwerkzeuge installieren“ (base-devel, git, python, nodejs, gcc, rust, openssh …)
 - AUR vorbereitet: `aether-aur-build fetch|install-deps|build|install` (ohne sudo, ADR-021)
+
+### Tastenkürzel im Terminal
+
+| Kürzel | Aktion |
+|---|---|
+| Strg+Umschalt+T / Strg+Umschalt+W | Neuer Tab / Tab schließen |
+| Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
+| Strg+Umschalt+C | Auswahl kopieren |
+| Strg+Umschalt+V, Umschalt+Einfg | Einfügen |
+| Strg+Umschalt+D / Strg+Umschalt+E | Nebeneinander / untereinander teilen (ein/aus) |
+| Strg+Umschalt+O | Anderen Bereich fokussieren |
+| Strg+Plus / Strg+Minus / Strg+0 | Schrift größer / kleiner / Standard |
+
+Kürzel werden über das Zeichen der aktiven Tastaturbelegung erkannt (auf QWERTZ also die
+echte Plus-/Minus-Taste). Alle anderen Kombinationen – Strg+C, Strg+D, Strg+R, Alt+B,
+Strg+Pfeile … – erreichen das Programm im Gast. Enter in einer beendeten Sitzung schließt den Tab.
 
 ## Grenzen
 
@@ -77,7 +101,7 @@ Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
 | [docs/TESTLOG.md](docs/TESTLOG.md) | Tatsächlich durchgeführte Tests mit Ergebnissen |
 | [tools/probe/README.md](tools/probe/README.md) | Machbarkeits-Sonde für das Zielgerät |
 | [tools/runtime-e2e/README.md](tools/runtime-e2e/README.md) | Ende-zu-Ende-Test der Runtime auf einem Linux-Host |
-| [third_party/README.md](third_party/README.md) | PRoot/talloc: Herkunft, Lizenzen, eigene Patches |
+| [third_party/README.md](third_party/README.md) | PRoot, talloc, Termux-Terminal, Nerd Font: Herkunft, Lizenzen, eigene Patches |
 
 ## Repository-Struktur
 
@@ -89,10 +113,11 @@ Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
 ├── runtime/process/        Prozessverwaltung (ProcessBuilder, Timeouts, Supervisor)
 ├── runtime/proot/          PRoot-Integration (Kommandozeile, Bindings, Verfügbarkeit)
 ├── runtime/prootnative/    NDK/CMake-Build von PRoot + Loader aus third_party/
-├── runtime/pty/            Pseudo-Terminal (JNI) für Terminal-Sitzungen
 ├── runtime/linux/          Gast-Umgebung: Ersteinrichtung, Benutzer, Pakete, Selbsttest
 ├── runtime/nativeprobe/    NDK-Build von libaetherprobe.so + Runtime-Prototyp
-├── engine/terminal/        Terminal-Emulator (VT100/xterm-Teilumfang), Tastenkodierung
+├── engine/terminal-emulator/  Termux-Terminal-Emulator + PTY (termux.c), Build aus third_party/
+├── engine/terminal-view/   Termux-TerminalView (Darstellung, Eingabe, Auswahl), Build aus third_party/
+├── engine/terminal/        Aether-Anbindung: Gast-Sitzung, Tastenkürzel, Einstellungen
 ├── engine/desktop/         Desktop-Engine (Schnittstellen, Auflösung/Skalierung)
 ├── rootfs/                 RootFS: Download, Signaturprüfung, Extraktion, Konfiguration, AUR
 ├── storage/                Speicherverwaltung (Pfade, freier Speicher)
@@ -101,7 +126,7 @@ Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
 ├── compat/                 Gerätekompatibilität (Fakten sammeln, bewerten)
 ├── build-logic/            Gradle-Convention-Plugins
 ├── gradle/libs.versions.toml  zentrale Versionen
-├── third_party/            PRoot (GPL-2.0+) und talloc (LGPL-3.0+) im Quelltext
+├── third_party/            PRoot (GPL-2.0+), talloc (LGPL-3.0+), Termux-Terminal (GPLv3/Apache-2.0), Nerd Font (OFL)
 ├── tools/probe/            aether-probe (C): misst Android-Grenzen auf dem Gerät
 ├── tools/runtime-e2e/      Host-Ende-zu-Ende-Test (echtes Arch-RootFS, qemu-user)
 └── docs/                   Machbarkeit, Risiken, Entscheidungen, offene Punkte, Tests
@@ -122,7 +147,7 @@ oder über `ANDROID_HOME`).
 ./gradlew assembleDebugAndroidTest   # Gerätetests bauen
 ./gradlew connectedDebugAndroidTest  # Gerätetests auf angeschlossenem ARM64-Gerät
 make -C tools/probe test-host        # Prüfprogramm auf dem Host
-tools/runtime-e2e/run-host-e2e.sh /pfad/arbeitsverzeichnis [--devtools]  # echte Runtime (~6 GB, lange Laufzeit)
+tools/runtime-e2e/run-host-e2e.sh /pfad/arbeitsverzeichnis [--devtools] [--terminal]  # echte Runtime (~6 GB, lange Laufzeit)
 ```
 
 Berechtigungen (ADR-026): `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,

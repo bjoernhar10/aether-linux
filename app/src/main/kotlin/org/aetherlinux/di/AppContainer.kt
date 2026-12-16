@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import org.aetherlinux.compat.AndroidDeviceFactsCollector
 import org.aetherlinux.compat.CompatibilityChecker
 import org.aetherlinux.core.DefaultDispatcherProvider
+import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.core.DispatcherProvider
 import org.aetherlinux.instance.FileInstanceRepository
 import org.aetherlinux.instance.InstanceRepository
@@ -20,6 +21,7 @@ import org.aetherlinux.runtime.proot.ProotConfig
 import org.aetherlinux.runtime.proot.ProotRuntime
 import org.aetherlinux.service.ForegroundTracker
 import org.aetherlinux.session.SessionManager
+import org.aetherlinux.session.TerminalWorkspace
 import org.aetherlinux.storage.AppPaths
 import org.aetherlinux.storage.StatFsStorageInfo
 import org.aetherlinux.storage.StorageInfo
@@ -42,6 +44,8 @@ interface AppContainer {
     val foregroundTracker: ForegroundTracker
     val linuxManager: LinuxManager
     val sessionManager: SessionManager
+    val terminalSettings: TerminalSettingsStore
+    val terminalWorkspace: TerminalWorkspace
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -97,7 +101,11 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
+    override val terminalSettings: TerminalSettingsStore by lazy { TerminalSettingsStore(appContext) }
+
+    override val terminalWorkspace: TerminalWorkspace by lazy { TerminalWorkspace() }
+
     override val sessionManager: SessionManager by lazy {
-        SessionManager(linuxManager, foregroundTracker, applicationScope)
+        SessionManager(appContext, linuxManager, foregroundTracker, terminalSettings, applicationScope)
     }
 }

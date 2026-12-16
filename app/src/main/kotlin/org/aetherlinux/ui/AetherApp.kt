@@ -75,7 +75,6 @@ fun AetherApp(container: AppContainer) {
         }
     }
     var openInstance by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedSession by rememberSaveable { mutableStateOf<Int?>(null) }
     val homeViewModel: HomeViewModel = viewModel {
         HomeViewModel(container.instanceRepository, container.linuxRuntime, container.processSupervisor) { name, user ->
             container.linuxManager.createAndInstall(name, user)
@@ -94,13 +93,16 @@ fun AetherApp(container: AppContainer) {
                     }
                     InstanceScreen(
                         instanceViewModel,
-                        onOpenTerminal = { sessionId -> selectedSession = sessionId; current = Destination.TERMINAL },
+                        onOpenTerminal = { sessionId ->
+                            container.terminalWorkspace.update { it.select(sessionId) }
+                            current = Destination.TERMINAL
+                        },
                         onBack = { openInstance = null },
                         modifier = modifier,
                     )
                 }
             }
-            Destination.TERMINAL -> TerminalScreen(container.sessionManager, selectedSession, { selectedSession = it }, modifier)
+            Destination.TERMINAL -> TerminalScreen(container.sessionManager, container.terminalWorkspace, container.terminalSettings, modifier)
             Destination.COMPAT -> CompatibilityScreen(compatViewModel, modifier)
             Destination.RUNTIME -> RuntimePrototypeScreen(runtimeViewModel, modifier)
             Destination.ABOUT -> AboutScreen(BuildConfig.VERSION_NAME, modifier)

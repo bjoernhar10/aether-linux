@@ -74,5 +74,14 @@
     <string name="instance_limits">PRoot ist keine VM: kein systemd, keine Kernelmodule, kein Docker. Alle Linux-Benutzer laufen unter derselben Android-UID – es gibt keine Rechtetrennung im Gast.</string>
     <string name="terminal_empty">Keine Sitzung. Öffne eine Instanz und starte ein Terminal.</string>
     <string name="terminal_close">Sitzung beenden</string>
+    <string name="terminal_new_tab">Neuer Tab</string>
+    <string name="terminal_settings">Terminal-Einstellungen</string>
+    <string name="terminal_paste">Einfügen</string>
+    <string name="terminal_exited">beendet (Exit %1$d) – Enter schließt den Tab</string>
+    <string name="close">Schließen</string>
+    <string name="instance_terminal_tools">Terminal-Werkzeuge installieren</string>
+    <string name="instance_default_shell">Standard-Shell …</string>
+    <string name="instance_default_shell_title">Standard-Shell wählen</string>
+    <string name="instance_default_shell_text">Installiert die Shell (falls nötig) und setzt sie mit usermod als Login-Shell. Neue Terminals starten danach mit dieser Shell.</string>
     <string name="terminal_processes">Prozesse: %1$d (Android-Limit systemweit: %2$d)</string>
 </resources>

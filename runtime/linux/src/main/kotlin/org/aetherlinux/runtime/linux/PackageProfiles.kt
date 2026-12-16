@@ -16,7 +16,10 @@ object PackageProfiles {
     )
     val ESSENTIALS = PackageProfile("essentials", "Grundwerkzeuge", listOf("nano", "less", "which", "tar", "gzip", "unzip"))
 
-    val ALL = listOf(ESSENTIALS, DEVELOPMENT)
+    /** Interaktive Terminal-Programme (Phase 3, im Host-E2E-Test geprüft). */
+    val TERMINAL = PackageProfile("terminal", "Terminal-Werkzeuge", listOf("tmux", "neovim", "htop", "zsh", "fish"))
+
+    val ALL = listOf(ESSENTIALS, TERMINAL, DEVELOPMENT)
 
     private val PACKAGE = Regex("[a-z0-9@_+][a-z0-9@._+-]{0,99}")
 

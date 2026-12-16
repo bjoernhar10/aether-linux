@@ -7,7 +7,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import org.aetherlinux.runtime.api.LaunchSpec
 import org.aetherlinux.runtime.api.RuntimeAvailability
-import org.aetherlinux.runtime.pty.PtyProcess
+import org.aetherlinux.engine.terminal.GuestTerminalSession
+import org.aetherlinux.engine.terminal.TerminalState
 import org.aetherlinux.storage.AppPaths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,15 +54,29 @@ class ProotInstrumentedTest {
         assertEquals(output, listOf("0", "hallo", "ende"), result.stdout.takeLast(3))
     }
 
+    /** Termux-PTY (libtermux.so) + Emulator: echte Shell, Ausgabe und Exit-Code. */
     @Test
-    fun ptyRunsShell() {
-        val pty = PtyProcess.start(
-            LaunchSpec(File("/system/bin/sh"), listOf("-c", "echo pty-ok; exit 7"), inheritEnvironment = false),
-            rows = 24, columns = 80,
-        )
-        val text = pty.output.bufferedReader().readLine()
-        assertEquals(7, pty.waitFor())
-        pty.closeTerminal()
-        assertEquals("pty-ok", text?.trim())
+    fun terminalSessionRunsShellOnPty() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var session: GuestTerminalSession? = null
+        val finished = java.util.concurrent.CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            session = GuestTerminalSession(
+                id = 1, instanceId = "test", userName = "test", label = "sh",
+                spec = LaunchSpec(File("/system/bin/sh"), listOf("-c", "echo pty-ok; stty size; exit 7"), inheritEnvironment = false),
+                transcriptRows = 100,
+                callbacks = object : GuestTerminalSession.Callbacks {
+                    override fun onFinished(session: GuestTerminalSession, exitCode: Int) = finished.countDown()
+                    override fun onCopyToClipboard(session: GuestTerminalSession, text: String) = Unit
+                    override fun onPasteRequested(session: GuestTerminalSession) = Unit
+                },
+            ).also { it.start(columns = 100, rows = 30) }
+        }
+        assertTrue("Sitzung nicht beendet", finished.await(30, java.util.concurrent.TimeUnit.SECONDS))
+        var screen = ""
+        instrumentation.runOnMainSync { screen = session!!.terminal.emulator.screen.transcriptText }
+        assertEquals(TerminalState.Exited(7), session!!.state.value)
+        assertTrue(screen, screen.contains("pty-ok"))
+        assertTrue(screen, screen.contains("30 100"))
     }
 }

@@ -39,7 +39,7 @@ Umfasst die ursprünglichen Phasen 2 und 3 sowie Teile von Phase 4.
 - [x] RootFS: HTTPS-Download mit Fortsetzung, OpenPGP-Prüfung (ADR-018), sichere Extraktion (ADR-019)
 - [x] Konfiguration: pacman ohne Sandbox, HTTPS-Spiegel, DNS aus Android, nsswitch (ADR-020)
 - [x] Ersteinrichtung: Keyring, Kernel-Pakete entfernen, `pacman -Syu`, Benutzer
-- [x] Terminal: eigener Emulator, PTY über JNI, Tabs, Hardware-Tastatur (ADR-024/025)
+- [x] Terminal: eigener Emulator, PTY über JNI, Tabs, Hardware-Tastatur (ADR-024/025; in Phase 3 ersetzt durch ADR-027)
 - [x] Foreground Service `specialUse` für Installation und Sitzungen (ADR-026)
 - [x] Selbsttest in der App, Entwicklerwerkzeug-Profil, AUR-Vorbereitung (ADR-021)
 - [x] Host-E2E-Test mit echtem RootFS (qemu-user), CI-Rauchtest von PRoot
@@ -52,9 +52,22 @@ funktionieren, App-Neustart und Sitzungsende ohne Zombie-Prozesse.
 **Gate G3:** `pacman -Syu` und `pacman -S base-devel` laufen fehlerfrei; `makepkg` baut
 ein kleines Paket; Sitzung überlebt 1 h im Hintergrund (Foreground Service).
 
-## Phase 3 – (aufgegangen in Phase 2)
+## Phase 3 – Vollständiger Terminal-Emulator 🔶 (Code fertig, auf Host geprüft, Gate G3T auf dem Gerät offen)
 
-Gate G3 bleibt bestehen und wird auf dem Gerät geprüft.
+- [x] Termux-Terminal-Engine (terminal-emulator + terminal-view) aus Quelltext eingebunden (ADR-027)
+- [x] Echtes PTY (`termux.c`), Sitzungen an der Arch-Runtime (PRoot), Lebenszyklus SIGHUP → SIGKILL
+- [x] xterm-256color, 256 Farben, True Color, UTF-8/breite Zeichen, Scrollback, Resize (SIGWINCH)
+- [x] Textauswahl, Kopieren/Einfügen, Maus (Rad, Kontextmenü, Reporting)
+- [x] Tabs, parallele Sitzungen, Teilung nebeneinander/untereinander, Layout überlebt Navigation
+- [x] Physische Tastatur inkl. QWERTZ, Tastenkürzel, keine automatische Bildschirmtastatur (ADR-028)
+- [x] Schriftgröße, Nerd Font mitgeliefert, eigene Schrift importierbar (ADR-029)
+- [x] Login-Shell bash/zsh/fish wählbar, Profil „Terminal-Werkzeuge“ (tmux, neovim, htop, zsh, fish)
+- [x] Host-E2E: echtes PTY + Emulator mit bash, zsh, fish, htop, tmux, Neovim im Arch-Gast (T-30)
+- [ ] Auf dem Tablet: Tastatur (QWERTZ, Meta-Taste, AltGr), Eingabelatenz, IME-Verhalten (O-30, O-31)
+
+**Gate G3T:** Auf dem Tablet mit Tastatur: htop, tmux (Teilung, Maus) und Neovim bedienbar,
+Eingabe ohne spürbare Verzögerung, keine Bildschirmtastatur bei angeschlossener Tastatur,
+Sitzungen überleben App-Wechsel und Bildschirmdrehung.
 
 ## Phase 4 – Sitzungs- und Prozessmanagement
 

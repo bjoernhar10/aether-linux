@@ -196,7 +196,7 @@ strace – ptrace ist durch PRoot belegt –, sudo; eingeschränkt: gdb, openssh
 pacman-Hooks, die systemd brauchen, melden selbst „Skipped: Current root is not booted“.
 
 ## ADR-024 – PTY über eine kleine JNI-Bibliothek
-**Status:** angenommen (Phase 2), löst ADR-013 ab
+**Status:** abgelöst durch ADR-027 (Phase 3); war angenommen in Phase 2, löste ADR-013 ab
 Java kann kein Pseudo-Terminal öffnen. `libaetherpty.so` (≈ 10 KB, C, `-Werror`) stellt
 `createSubprocess` (posix_openpt, fork, setsid, TIOCSCTTY, close_range, execve),
 `setWindowSize`, `waitFor`, `sendSignal`, `close` bereit. Ein-/Ausgabe läuft über
@@ -204,7 +204,7 @@ Java kann kein Pseudo-Terminal öffnen. `libaetherpty.so` (≈ 10 KB, C, `-Werro
 SIGKILL; PRoot läuft mit `--kill-on-exit`.
 
 ## ADR-025 – Eigener Terminal-Emulator statt Termux-Bibliothek
-**Status:** angenommen (Phase 2)
+**Status:** abgelöst durch ADR-027 (Phase 3); war angenommen in Phase 2
 Die Termux-`terminal-emulator`-Bibliothek gibt es nicht auf Maven Central (nur über
 JitPack-Builds aus dem Termux-App-Repository); eine Kopie hätte eine große Fremdcodebasis
 und eine Bindung an Termux-Code mitgebracht. `:engine:terminal`
@@ -221,3 +221,57 @@ Terminal-Sitzungen laufen weiter, wenn die App im Hintergrund ist – kein ander
 passt), `POST_NOTIFICATIONS` (sichtbare Laufend-Benachrichtigung mit „Alle beenden“; ohne
 Erlaubnis läuft der Dienst trotzdem). Der Dienst läuft nur, solange eine Sitzung oder
 Installation aktiv ist (Referenzzählung), und startet nie von selbst.
+
+## ADR-027 – Termux-Terminal-Engine aus Quelltext statt eigenem Emulator
+**Status:** angenommen (Phase 3), löst ADR-024 und ADR-025 ab
+Phase 3 verlangt einen vollständigen Emulator (tmux, Neovim, htop, breite Zeichen,
+Maus-Reporting, Auswahl) und nach Möglichkeit eine etablierte Engine. Der eigene Emulator
+(ADR-025) hätte dafür Jahre an Kompatibilitätsarbeit gebraucht. Gewählt: die
+Terminal-Bibliotheken der Termux-App (`terminal-emulator`, `terminal-view`) – seit Jahren
+mit genau diesen Programmen auf Android im Einsatz, mit Upstream-Tests.
+
+- **Einbindung:** Quelltext von termux-app `master` @ `29e2f153` in `third_party/termux-terminal`,
+  gebaut von `:engine:terminal-emulator` (inkl. `termux.c` → `libtermux.so`, 16-KB-Seiten) und
+  `:engine:terminal-view`. Nicht JitPack (nicht reproduzierbar, fremde Build-Infrastruktur) und
+  nicht v0.118.3: `master` enthält Korrekturen u. a. für verzögerte Ausgabe, die PgUp/PgDn-Termcap
+  und einen 64-KB-Lesepuffer.
+- **Lizenz:** Termux-App GPLv3 (Teile Apache-2.0 aus „Terminal Emulator for Android“), kompatibel
+  mit Aether (GPL-3.0-or-later); die Gesamt-App ist damit GPLv3.
+- **Änderung:** genau ein Patch (`third_party/termux-terminal/PATCHES.md`): PTY-Master über
+  `ParcelFileDescriptor.adoptFd` statt Reflection auf `FileDescriptor.descriptor` (private API).
+- **Keine Termux-Abhängigkeit zur Laufzeit:** nur die Bibliotheken; keine Termux-App, keine
+  Termux-Pakete, kein `$PREFIX`. Gast-Programme kommen aus Arch Linux ARM über PRoot.
+- **Anbindung:** `GuestTerminalSession` (Start sofort, SIGHUP→SIGKILL, Callbacks für
+  Zwischenablage/Ende), `SessionManager` + `TerminalWorkspace` im Anwendungsscope.
+- **Prüfung:** 147 Upstream-Tests; Host-E2E (T-30) mit demselben `termux.c` und Emulator gegen
+  bash, zsh, fish, htop, tmux, Neovim im echten Arch-Gast.
+
+## ADR-028 – Physische Tastatur, Bildschirmtastatur und Tastenkürzel
+**Status:** angenommen (Phase 3)
+- **Weiterleitung:** `MainActivity` umhüllt den `Window.Callback` und reicht Tasten an die
+  fokussierte `TerminalView` (`TerminalKeyRouter`), bevor das Compose-Fokussystem Tab, Pfeile
+  oder Esc als Fokusnavigation verbraucht. Der Callback läuft nach der IME-Stufe;
+  Systemtasten (Zurück, Lautstärke, Home) behält Android. `ComponentActivity.dispatchKeyEvent`
+  zu überschreiben verbietet Lint (RestrictedApi) – der Window.Callback ist öffentliche API.
+- **Kodierung:** Termux-`KeyHandler` (xterm: F1–F12, Modifikator-Pfeile `CSI 1;5D`, Pos1/Ende,
+  Bild↑/↓, Application-Cursor/-Keypad). Linkes Alt → ESC-Präfix (Meta), rechtes Alt (AltGr)
+  komponiert Zeichen, Tottasten über `KeyCharacterMap` – deutsches QWERTZ funktioniert über
+  die Android-Tastaturbelegung des Geräts.
+- **App-Kürzel** nur mit Strg+Umschalt (plus Strg+Tab, Umschalt+Einfg, Strg+Plus/Minus/0), damit
+  Strg+Buchstabe beim Programm bleibt. Erkennung über das Zeichen der Belegung
+  (`getUnicodeChar`), nicht über Keycodes – auf QWERTZ liegt „+“ auf `KEYCODE_RIGHT_BRACKET`.
+- **Bildschirmtastatur:** `stateAlwaysHidden`; eingeblendet nur nach Antippen und nur, wenn
+  keine Hardware-Tastatur aktiv ist (`Configuration.keyboard`/`hardKeyboardHidden`). Beim
+  Anschließen einer Tastatur wird sie ausgeblendet; `configChanges` verhindert Neuaufbau.
+  Sondertastenleiste (Esc, Tab, einrastendes Strg/Alt/Umschalt, Pfeile, F1–F12) standardmäßig
+  ebenfalls nur ohne Hardware-Tastatur.
+- **Zurück-Taste** bleibt Android-Navigation (nicht Esc); Esc ist eine eigene Taste.
+
+## ADR-029 – Schriften: Nerd Font mitgeliefert, eigene Schrift importierbar
+**Status:** angenommen (Phase 3)
+Mitgeliefert wird **JetBrains Mono Nerd Font Mono Regular** (nerd-fonts v3.5.1, SIL OFL 1.1,
+2,5 MB): einheitliche Zeichenbreite (auch Powerline-/Nerd-Symbole einspaltig), deutsche
+Umlaute, ß, €, Box- und Braille-Zeichen geprüft (fontTools). Alternativen: System-Monospace oder
+eine per Storage Access Framework importierte TTF/OTF (geprüft mit `Typeface.Builder`, max.
+32 MiB, nur im App-Speicher). Schriftgröße 6–40 sp über Strg+Plus/Minus, Pinch oder Einstellungen;
+Größenänderung ändert Zeilen/Spalten und meldet sie per SIGWINCH.

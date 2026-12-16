@@ -1,16 +1,27 @@
 package org.aetherlinux
 
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.aetherlinux.ui.AetherApp
+import org.aetherlinux.ui.terminal.TerminalKeyRouter
 import org.aetherlinux.ui.theme.AetherTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Hardware-Tastatur: Ist ein Terminal sichtbar, erhält es Tasten vor dem
+        // Compose-Fokussystem (Tab, Pfeile, Esc …, ADR-028). Window.Callback ist
+        // der öffentliche Einstiegspunkt (nach der IME-Stufe, vor der View-Hierarchie).
+        val original = window.callback
+        window.callback = object : Window.Callback by original {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                TerminalKeyRouter.dispatch(event) || original.dispatchKeyEvent(event)
+        }
         val container = (application as AetherApplication).container
         setContent {
             AetherTheme {

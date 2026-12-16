@@ -289,6 +289,58 @@ Skript gibt jetzt den `gpg --recv-keys`-Hinweis aus); `pfetch` (Tarball von
 
 Vollständiger Bericht: [docs/e2e/2026-12-16-host-qemu.md](e2e/2026-12-16-host-qemu.md).
 
+## Phase 3 – 2026-12-16 (Terminal)
+
+### Umgebung
+
+Wie Phase 2: x86_64-Container ohne KVM und ohne Android-Gerät; JDK 21, Android SDK/NDK r30,
+host-gebautes PRoot mit `qemu-aarch64-static`; Arch-Linux-ARM-RootFS aus T-22 (Benutzer `aether`).
+Gast-Pakete: bash 5.3.20, zsh 5.9.2, fish 4.9.3, htop 3.5.3, tmux 3.8a, neovim 0.13.0, ncurses 6.6.
+
+### T-29 Build, Unit-Tests, Lint
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → **BUILD SUCCESSFUL**.
+
+| Modul | Tests | Fehlgeschlagen |
+|---|---|---|
+| `:engine:terminal-emulator` (Termux-Upstream-Tests, unverändert) | 147 | 0 |
+| `:engine:terminal` (Tastenkürzel inkl. QWERTZ, Einstellungen, Größe; Terminal-E2E ohne `-Paether.e2e.dir` übersprungen) | 13 (4 übersprungen) | 0 |
+| `:app` (u. a. `WorkspaceLayout`: Tabs, Teilung, Aufräumen nach Schließen) | 9 | 0 |
+| `:runtime:linux` (u. a. Standard-Shell, Profil „Terminal-Werkzeuge“) | 10 (1 übersprungen) | 0 |
+| übrige Module | 81 | 0 |
+
+- Lint: 0 Fehler. Gefunden und behoben: `RestrictedApi` (Überschreiben von
+  `ComponentActivity.dispatchKeyEvent` → `Window.Callback`, ADR-028) und
+  `DiscouragedPrivateApi` (Reflection auf `FileDescriptor.descriptor` in Termux-`TerminalSession`
+  → `ParcelFileDescriptor.adoptFd`, `third_party/termux-terminal/PATCHES.md`).
+  Verbleibende Warnungen stammen aus dem Termux-Quelltext (überflüssige `SDK_INT`-Prüfungen u. ä.).
+- APK: `lib/arm64-v8a/libtermux.so` (9 KB, `LOAD`-Ausrichtung 0x4000, NEEDED nur libc/libm/libdl),
+  Nerd Font 2 573 248 Bytes (`res/font/…`, im Release von R8 umbenannt); Release-APK 5,1 MB.
+- Beim Bau des Host-`termux.c` fiel auf: glibc versteckt `clearenv`/`putenv`/`asprintf`/`strdup`
+  unter `-std=c11` → `-D_GNU_SOURCE` nur im Host-Build (Bionic stellt sie ohnehin bereit).
+
+### T-30 Terminal Ende-zu-Ende: echtes PTY + Termux-Emulator + Arch-Gast
+
+`GuestPtyEndToEndTest` (`tools/runtime-e2e/run-host-e2e.sh … --terminal`): dasselbe `termux.c`
+wie in der App (für den Host gebaut) öffnet ein PTY, darin PRoot mit dem Arch-RootFS; die Ausgabe
+wertet der Termux-`TerminalEmulator` aus, Sondertasten kommen aus dem Termux-`KeyHandler`.
+Geprüft wird der Bildschirminhalt des Emulators. **4 Tests, 0 Fehler** (Laufzeit ≈ 6 s).
+
+| Prüfung | Ergebnis |
+|---|---|
+| bash als Login-Shell (Benutzer `aether`) | Prompt `[aether@vm ~]$` |
+| `TERM`, `tput colors`, `COLORTERM` | `xterm-256color`, `256`, `truecolor` |
+| True Color `ESC[38;2;255;100;0m` | Zelle trägt `0xffff6400` |
+| 256er-Palette `ESC[38;5;196m` | Farbindex 196 |
+| UTF-8 `äöüß€→日本|` | korrekt; `|` steht in Spalte 12 (日本 = 4 Spalten) |
+| Resize 100×30 → 132×40 (`TIOCSWINSZ`) | `stty size` → `40 132` |
+| htop | Oberfläche im alternativen Puffer, Fußzeile `F1Help … F10Quit`; F10 (KeyHandler) → exit 0 |
+| tmux | Statuszeile `[0] 0:…`, Strg-b % teilt, Trennlinie `│` sichtbar; `kill-server` |
+| Neovim | `nvim --clean`, Eingabe `hallo äß 日本`, Esc, `:wq` → `cat` zeigt den Text |
+| zsh (`-f -i`) / fish (`--no-config -i`) | `ZSH_VERSION=5.9.2`, `FISH_VERSION=4.9.3` |
+
+Hinweis: Unter qemu-user heißt das tmux-Fenster `qemu-aarch64-static` (O-33).
+
 ### Nicht durchgeführt (mit Grund)
 
 | Test | Grund |
@@ -297,5 +349,7 @@ Vollständiger Bericht: [docs/e2e/2026-12-16-host-qemu.md](e2e/2026-12-16-host-q
 | `ProotInstrumentedTest` (PRoot unter Android mit `-r /`) | nur kompiliert; braucht Gerät (`connectedDebugAndroidTest`) |
 | ARM64-`libproot.so` ausführen | qemu-user unterstützt kein `ptrace` |
 | Terminal-UI, Foreground Service, Benachrichtigung | kein Gerät/Emulator; nur kompiliert und gelintet |
+| Terminal auf dem Gerät: Hardware-Tastatur (QWERTZ, AltGr, F-Tasten), IME-Verhalten, Maus, Eingabelatenz, Teilung/Tabs in der UI | kein Gerät/Emulator – O-30; Tastenkodierung und Programme nur im Host-E2E (T-30) |
+| `ProotInstrumentedTest.terminalSessionRunsShellOnPty` (Termux-PTY unter Android) | nur kompiliert; braucht Gerät |
 | Release-APK (R8) mit Signaturprüfung | kein Gerät – O-23 |
 | Hintergrundbetrieb ≥ 1 h, Phantom-Prozess-Limit | kein Gerät – Gate G3/G4 |

@@ -12,7 +12,12 @@
    Benutzer `aether`) und den `RuntimeSelfTest` aus,
 6. startet einen neuen PRoot-Prozess und prüft die Persistenz,
 7. optional (`--devtools`): installiert git, python, nodejs, gcc, rust,
-   openssh, make und kompiliert/startet Testprogramme als `aether`.
+   openssh, make und kompiliert/startet Testprogramme als `aether`,
+8. optional (`--terminal`): Terminal-E2E (`engine/terminal`, `GuestPtyEndToEndTest`):
+   `termux.c` wird für den Host gebaut und öffnet ein echtes PTY, darin PRoot; der
+   Termux-Emulator wertet die Ausgabe aus. Geprüft: Farben (256/True Color), UTF-8 und
+   breite Zeichen, Resize, htop, tmux, Neovim, zsh, fish (fehlende Pakete werden mit
+   pacman installiert). Bericht: `<arbeitsverzeichnis>/e2e/terminal-report.md`.
 
 Ergebnis: `<arbeitsverzeichnis>/e2e/report.md`. Ein erneuter Lauf verwendet
 die vorhandene Installation weiter (Persistenztest über Läufe hinweg).

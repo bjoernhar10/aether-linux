@@ -35,6 +35,10 @@ import org.aetherlinux.R
 import org.aetherlinux.compat.CheckStatus
 import org.aetherlinux.instance.InstanceState
 import org.aetherlinux.runtime.api.GuestUser
+import org.aetherlinux.runtime.linux.GuestUsers
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import org.aetherlinux.runtime.linux.RuntimeSelfTest
 import org.aetherlinux.ui.components.StatusCard
 
@@ -45,6 +49,7 @@ fun InstanceScreen(viewModel: InstanceViewModel, onOpenTerminal: (Int) -> Unit, 
     val instance = state.instance
     var confirmDelete by remember { mutableStateOf(false) }
     var addUser by remember { mutableStateOf(false) }
+    var chooseShell by remember { mutableStateOf<List<GuestUser>?>(null) }
     val context = LocalContext.current
 
     LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -89,7 +94,9 @@ fun InstanceScreen(viewModel: InstanceViewModel, onOpenTerminal: (Int) -> Unit, 
                         }
                     }
                     OutlinedButton(onClick = { viewModel.upgrade()?.let(onOpenTerminal) }) { Text(stringResource(R.string.instance_upgrade)) }
+                    OutlinedButton(onClick = { viewModel.installTerminalTools()?.let(onOpenTerminal) }) { Text(stringResource(R.string.instance_terminal_tools)) }
                     OutlinedButton(onClick = { viewModel.installDevTools()?.let(onOpenTerminal) }) { Text(stringResource(R.string.instance_devtools)) }
+                    OutlinedButton(onClick = { chooseShell = viewModel.shellUsers() }) { Text(stringResource(R.string.instance_default_shell)) }
                     OutlinedButton(onClick = { addUser = true }) { Text(stringResource(R.string.instance_add_user)) }
                     OutlinedButton(onClick = viewModel::runSelfTest, enabled = !state.selfTestRunning) { Text(stringResource(R.string.instance_selftest)) }
                 }
@@ -134,6 +141,35 @@ fun InstanceScreen(viewModel: InstanceViewModel, onOpenTerminal: (Int) -> Unit, 
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+    chooseShell?.let { users ->
+        AlertDialog(
+            onDismissRequest = { chooseShell = null },
+            confirmButton = { TextButton(onClick = { chooseShell = null }) { Text(stringResource(R.string.cancel)) } },
+            title = { Text(stringResource(R.string.instance_default_shell_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.instance_default_shell_text), style = MaterialTheme.typography.bodySmall)
+                    users.forEach { user ->
+                        val current = GuestUsers.LoginShell.of(user.shell)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(user.name, modifier = Modifier.padding(end = 8.dp))
+                            GuestUsers.LoginShell.entries.forEach { shell ->
+                                FilterChip(
+                                    selected = shell == current,
+                                    onClick = {
+                                        chooseShell = null
+                                        if (shell != current) viewModel.changeShell(user, shell)?.let(onOpenTerminal)
+                                    },
+                                    label = { Text(shell.title) },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     if (addUser) {
         var name by remember { mutableStateOf("") }
         AlertDialog(

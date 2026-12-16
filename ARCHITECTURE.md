@@ -49,7 +49,7 @@ Entscheidungen mit Begründung: [docs/DECISIONS.md](docs/DECISIONS.md).
 | **RootfsManager** | Kotlin (+ nativer Extraktor) | Download nur auf Nutzeraktion, GPG-Signaturprüfung, Entpacken mit Hardlink-Behandlung, Erst-Einrichtung (Keyring, `pacman.conf`, Locale, Benutzer). |
 | **ProcessSupervisor** | Kotlin/nativ | Überwacht Prozessbaum, zählt Prozesse (Phantom-Limit 32), warnt, sammelt Logs, Neustart von Sitzungsdiensten (dbus, pipewire). |
 | **Display-Server** | C (JNI) + Kotlin | X11-Server, der in eine Android-`Surface` rendert (Basis: Termux:X11-Code, GPL-3.0). Darin läuft `kwin_wayland --x11-display`, siehe §5. |
-| **Terminal** | Kotlin + JNI-PTY | Eigener Emulator (`:engine:terminal`, ADR-025), PTY über `libaetherpty.so` (ADR-024). |
+| **Terminal** | Java (Termux) + Kotlin + JNI-PTY | Termux-Terminal-Engine aus Quelltext (`:engine:terminal-emulator`, `:engine:terminal-view`, ADR-027), PTY über `libtermux.so`; Aether-Anbindung in `:engine:terminal` und `app/ui/terminal` (ADR-028/029). |
 | **Bridges** | gemischt | resolv.conf aus Android-Netzwerk, Zwischenablage (X11 ↔ Android), Audio (PulseAudio/PipeWire-Sink → AAudio), Dateifreigabe (SAF-Verzeichnisse als Bind-Mounts). |
 
 ## 3. Verzeichnislayout auf dem Gerät
@@ -76,7 +76,7 @@ Paketname `org.aetherlinux` ist weiterhin ein Platzhalter (O-09).
 
 ## 4. Start einer Sitzung (Sequenz)
 
-Umgesetzt in Phase 2 (Terminal-Sitzung; Desktop folgt in Phase 5):
+Umgesetzt in Phase 2, Terminal in Phase 3 ersetzt (Desktop folgt in Phase 5):
 
 1. Nutzer öffnet ein Terminal (`InstanceScreen`) → `SessionManager.open()` meldet die
    Sitzung beim `ForegroundTracker` an; der erste Eintrag startet `RuntimeService`
@@ -87,11 +87,13 @@ Umgesetzt in Phase 2 (Terminal-Sitzung; Desktop folgt in Phase 5):
 3. `ProotCommandBuilder` erzeugt:
    `nativeLibraryDir/libproot.so --rootfs=… --root-id|--change-id=uid:gid --link2symlink
    --sysvipc -L -p --kill-on-exit --bind=/dev --bind=/proc --bind=/sys … --cwd=$HOME
-   /usr/bin/env -i PATH=… HOME=… USER=… TERM=xterm-256color LANG=C.UTF-8 /bin/bash --login`
+   /usr/bin/env -i PATH=… HOME=… USER=… TERM=xterm-256color LANG=C.UTF-8 COLORTERM=truecolor <Login-Shell> --login`
+   (Login-Shell aus `/etc/passwd`: bash, zsh oder fish)
    mit `PROOT_LOADER=nativeLibraryDir/libproot-loader.so`, `PROOT_TMP_DIR=cache/proot-tmp`.
-4. `PtyProcess` (JNI, `libaetherpty.so`) startet das Kommando in einem Pseudo-Terminal;
-   `LinuxSession` liest die Ausgabe in den `TerminalEmulator`, `TerminalView` zeichnet und
-   schickt Tastatureingaben (Hardware-Tastatur, IME, Sondertastenleiste) zurück.
+4. `GuestTerminalSession` startet das Kommando über Termux-`TerminalSession` (`libtermux.so`)
+   in einem Pseudo-Terminal; der Termux-`TerminalEmulator` verarbeitet die Ausgabe, die
+   Termux-`TerminalView` zeichnet und schickt Tastatureingaben (Hardware-Tastatur, IME,
+   Sondertastenleiste) zurück (Phase 3, siehe „Terminal (Phase 3)“ in §8).
 5. `SessionManager` zählt alle Host-Prozesse der Sitzungen über `/proc` (`ProcessTree`)
    und zeigt sie gegen das Phantom-Limit (32) an.
 6. Beenden: SIGHUP an die Prozessgruppe → nach 2 s SIGKILL; `--kill-on-exit` beendet alle
@@ -173,10 +175,11 @@ Plattformzugriffe.
 | Process Management | `:runtime:process` | JVM | `JvmProcessRunner` (nebenläufiges Lesen, Timeout, Abbruch), `ProcessSupervisor` (Zählung für Phantom-Limit) |
 | PRoot Integration | `:runtime:proot` | JVM | `ProotConfig`, `ProotCommandBuilder`, `ProotRuntime`, `GuestBindings` |
 | PRoot (nativ) | `:runtime:prootnative` | Android + NDK | CMake-Build von `third_party/proot` + `talloc` → `libproot.so`, `libproot-loader.so` (ADR-017) |
-| PTY | `:runtime:pty` | Android + NDK | `libaetherpty.so` (JNI), `PtyProcess` (ADR-024) |
 | Linux-Umgebung | `:runtime:linux` | JVM | `LinuxEnvironment`, `ArchBootstrap`, `GuestUsers`, `PackageProfiles`/`PackageCompatibility`, `RuntimeSelfTest`, E2E-Test |
 | Natives Testprogramm | `:runtime:nativeprobe` | Android + NDK | CMake-Build von `tools/probe/aether-probe.c` → `libaetherprobe.so`; `ElfInspector`, `ProbeReport`, `NativeProbeRunner` |
-| Terminal Engine | `:engine:terminal` | JVM | `TerminalEmulator` (VT100/xterm-Teilumfang), `KeyEncoder`, Schnittstellen (ADR-025) |
+| Terminal Engine | `:engine:terminal-emulator` | Android + NDK | Termux `TerminalEmulator`, `TerminalSession`, `KeyHandler`, `termux.c` → `libtermux.so` (Quelltext in `third_party/termux-terminal`, ADR-027) |
+| Terminal-Ansicht | `:engine:terminal-view` | Android | Termux `TerminalView`, `TerminalRenderer`, Textauswahl |
+| Terminal-Anbindung | `:engine:terminal` | Android | `GuestTerminalSession` (Sitzung im Gast, Lebenszyklus), `TerminalShortcuts`, `TerminalSettings`, Terminal-E2E-Test |
 | Desktop Engine | `:engine:desktop` | JVM | `DesktopEngine`-Schnittstelle, `DisplayModeCalculator` |
 | RootFS Management | `:rootfs` | JVM | `RootfsSource`, `HttpsDownloader`, `OpenPgpSignatureVerifier`, `RootfsExtractor`, `ArchConfigurator`, `AurSupport`, `RootfsInstaller`, `GuestFiles` |
 | Storage Management | `:storage` | Android | `AppPaths` (einzige Pfadquelle, `lib*.so`-Regel), `StorageInfo` (StatFs) |
@@ -194,8 +197,37 @@ app ──► compat ──► runtime:nativeprobe ──► runtime:api ──�
  ├──► instance, rootfs, backup, engine:terminal, engine:desktop ──► core:common
 ```
 
-Phase 2 ergänzt: `app ──► runtime:linux ──► rootfs, runtime:proot`, `app ──► runtime:pty`,
+Phase 2 ergänzt: `app ──► runtime:linux ──► rootfs, runtime:proot`,
 `app ──► runtime:prootnative` (nur native Programme, kein Kotlin).
+Phase 3 ersetzt `runtime:pty` und den eigenen Emulator: `app ──► engine:terminal ──►
+engine:terminal-view ──► engine:terminal-emulator`.
+
+### Terminal (Phase 3)
+
+```
+Tastatur ─► Window.Callback (MainActivity) ─► TerminalKeyRouter ─► TerminalView (Termux)
+                                                   │ App-Kürzel? ─► TerminalShortcuts ─► Tabs/Teilung/Schrift
+                                                   ▼
+            KeyHandler (xterm-Sequenzen) ─► TerminalSession ─► PTY-Master (libtermux.so)
+                                                                   │
+                         PRoot (Sitzungsleiter, --kill-on-exit) ◄──┘ PTY-Slave: bash/zsh/fish, tmux, nvim …
+Ausgabe: PTY-Master ─► Lese-Thread ─► Main-Handler ─► TerminalEmulator ─► TerminalView.onScreenUpdated()
+```
+
+- **Sitzung** (`GuestTerminalSession`): `LaunchSpec` aus `LinuxEnvironment.launchSpec()`
+  (PRoot-Aufruf mit Bindings, `TERM=xterm-256color`, `COLORTERM=truecolor`), Start sofort
+  beim Öffnen (auch in Hintergrund-Tabs), Größe folgt der Ansicht (`TIOCSWINSZ` → SIGWINCH).
+  Beenden: SIGHUP an die Prozessgruppe, nach 2 s SIGKILL an PRoot; PRoot beendet mit
+  `--kill-on-exit` alle Gast-Prozesse. Prozessende → Foreground-Service-Anforderung frei.
+- **Besitz**: `SessionManager` (Sitzungen) und `TerminalWorkspace` (Tabs, Teilung, Fokus)
+  liegen im `AppContainer`, nicht im Bildschirm. Eine `TerminalView` hängt sich nur an;
+  Navigation, Tab-Wechsel und Konfigurationsänderungen (Tastatur, Drehung, Größe:
+  `configChanges`) beenden nichts.
+- **Tastatur** (ADR-028): Der `Window.Callback` der Activity reicht Tasten an die fokussierte
+  Terminal-Ansicht, bevor das Compose-Fokussystem Tab/Pfeile/Esc für Fokuswechsel nutzt.
+  Die Termux-Engine kodiert Tasten (F1–F12, Modifikator-Pfeile, Application-Cursor-Modus),
+  AltGr/Tottasten über die Android-Tastaturbelegung. Bildschirmtastatur nur ohne
+  Hardware-Tastatur und nur nach Antippen (`stateAlwaysHidden`).
 
 Zuordnung zu den Begriffen aus §1/§2: `RuntimeBackend` = `LinuxRuntime`,
 `ProotBackend` = `ProotRuntime`, `SessionService` = `RuntimeService` + `SessionManager`,

@@ -26,13 +26,15 @@
         android:theme="@style/Theme.Aether">
 
         <!-- Tablet mit Tastatur/Maus: Anschließen einer Tastatur oder Größenänderung
-             soll die Activity nicht neu erzeugen (laufende Sitzungen bleiben erhalten). -->
+             soll die Activity nicht neu erzeugen (laufende Sitzungen bleiben erhalten).
+             stateAlwaysHidden: Die Bildschirmtastatur erscheint nie von selbst, nur
+             nach Antippen des Terminals ohne Hardware-Tastatur (ADR-028). -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:exported="true"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

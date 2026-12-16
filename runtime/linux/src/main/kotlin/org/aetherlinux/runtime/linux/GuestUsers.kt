@@ -39,5 +39,28 @@ object GuestUsers {
         return "userdel --remove $name"
     }
 
+    /** Login-Shells, die die App als Standard-Shell anbietet. */
+    enum class LoginShell(val path: String, val packageName: String, val title: String) {
+        BASH("/bin/bash", "bash", "Bash"),
+        ZSH("/usr/bin/zsh", "zsh", "Zsh"),
+        FISH("/usr/bin/fish", "fish", "Fish"),
+        ;
+
+        companion object {
+            fun of(path: String): LoginShell? = entries.firstOrNull { it.path == path || it.path.substringAfterLast('/') == path.substringAfterLast('/') }
+        }
+    }
+
+    /**
+     * Installiert [shell] (falls nötig) und setzt sie als Login-Shell von [name]
+     * (`usermod --shell`, keine Passwortabfrage wie bei `chsh`).
+     */
+    fun changeShellScript(name: String, shell: LoginShell): String {
+        require(name == "root" || isValidName(name)) { "invalid user name: $name" }
+        return PackageProfiles.installScript(listOf(shell.packageName)) +
+            " && { grep -qx '${shell.path}' /etc/shells || echo '${shell.path}' >> /etc/shells; }" +
+            " && usermod --shell ${shell.path} $name && getent passwd $name"
+    }
+
     private val RESERVED = setOf("root", "bin", "daemon", "mail", "ftp", "http", "nobody", "dbus", "alpm")
 }

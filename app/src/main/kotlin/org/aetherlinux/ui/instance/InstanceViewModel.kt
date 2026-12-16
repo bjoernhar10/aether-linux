@@ -52,6 +52,18 @@ class InstanceViewModel(
             .getOrNull()
 
     fun installDevTools(): Int? = openTerminal(GuestUser.ROOT, "Entwicklerwerkzeuge", PackageProfiles.DEVELOPMENT.installScript())
+    fun installTerminalTools(): Int? = openTerminal(GuestUser.ROOT, "Terminal-Werkzeuge", PackageProfiles.TERMINAL.installScript())
+
+    /** Setzt die Login-Shell; läuft sichtbar in einem Terminal (pacman-Ausgabe). */
+    fun changeShell(user: GuestUser, shell: GuestUsers.LoginShell): Int? =
+        openTerminal(GuestUser.ROOT, "Shell: ${shell.title}", GuestUsers.changeShellScript(user.name, shell))
+
+    /** root und normale Benutzer mit ihrer aktuellen Login-Shell. */
+    fun shellUsers(): List<GuestUser> {
+        val files = linux.environment(instanceId).files
+        return listOfNotNull(GuestUsers.find(files, "root")) + GuestUsers.list(files)
+    }
+
     fun upgrade(): Int? = openTerminal(GuestUser.ROOT, "Aktualisierung", "pacman -Syu")
 
     fun addUser(name: String) {

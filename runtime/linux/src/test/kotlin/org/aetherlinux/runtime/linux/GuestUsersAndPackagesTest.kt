@@ -65,4 +65,25 @@ class GuestUsersAndPackagesTest {
         }
         assertEquals(PackageCompatibility.Level.LIMITED, PackageCompatibility.noteFor("openssh")?.level)
     }
+
+    @Test
+    fun `Standard-Shell wird installiert und per usermod gesetzt`() {
+        val script = GuestUsers.changeShellScript("aether", GuestUsers.LoginShell.ZSH)
+        assertTrue(script.startsWith("pacman -Syu --needed --noconfirm zsh && "))
+        assertTrue(script.contains("usermod --shell /usr/bin/zsh aether"))
+        assertTrue(GuestUsers.changeShellScript("root", GuestUsers.LoginShell.FISH).contains("usermod --shell /usr/bin/fish root"))
+        assertEquals(GuestUsers.LoginShell.BASH, GuestUsers.LoginShell.of("/usr/bin/bash"))
+        assertEquals(GuestUsers.LoginShell.FISH, GuestUsers.LoginShell.of("/usr/bin/fish"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `Standard-Shell lehnt ungültige Namen ab`() {
+        GuestUsers.changeShellScript("a;rm -rf /", GuestUsers.LoginShell.BASH)
+    }
+
+    @Test
+    fun `Terminal-Profil enthält die getesteten Programme`() {
+        assertEquals(listOf("tmux", "neovim", "htop", "zsh", "fish"), PackageProfiles.TERMINAL.packages)
+        assertTrue(PackageProfiles.TERMINAL in PackageProfiles.ALL)
+    }
 }
