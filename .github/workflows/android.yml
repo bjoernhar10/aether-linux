@@ -35,6 +35,14 @@ jobs:
           sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-user-static
           make -C tools/probe test-host test-aarch64
 
+      - name: PRoot für den Host bauen und starten (Rauchtest)
+        run: |
+          cmake -S runtime/prootnative/src/main/cpp -B build-proot-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-proot-host -j"$(nproc)"
+          mkdir -p build-proot-host/tmp
+          PROOT_LOADER=$PWD/build-proot-host/out/libproot-loader.so PROOT_TMP_DIR=$PWD/build-proot-host/tmp \
+            build-proot-host/out/libproot.so --root-id -r / --link2symlink sh -c 'test "$(id -u)" = 0 && uname -m'
+
       - name: Build, Unit-Tests, Lint
         run: ./gradlew --stacktrace assembleDebug assembleRelease test lint assembleDebugAndroidTest
 

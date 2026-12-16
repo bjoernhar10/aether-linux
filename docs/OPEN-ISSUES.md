@@ -13,12 +13,21 @@
 | O-09 | Paketname / App-ID final festlegen (Platzhalter `org.aetherlinux`) – Domain verfügbar? | Projektentscheidung | 1 |
 | O-10 | ~~UI-Technik~~ **entschieden:** Jetpack Compose + Material 3. Terminal- und Desktop-Ansicht werden später per `AndroidView` (View/SurfaceView) eingebettet. | – | erledigt |
 | O-11 | Wie viele Prozesse umfasst eine minimale Plasma-Sitzung unter PRoot real, und wie weit lässt sie sich verschlanken? | Messung | 5 |
-| O-12 | Wie verhält sich pacman ≥ 7 (Sandbox/Landlock, Download-User) unter PRoot-Fake-Root – reicht `DisableSandbox`? | Test | 3 |
-| O-13 | Arch-Linux-ARM-Signaturschlüssel: verlässliche Bezugsquelle und Rotation? | Recherche | 3 |
+| O-12 | ~~pacman ≥ 7 unter PRoot~~ – **geklärt (Host/qemu):** pacman 7.1.0 läuft mit `DisableSandboxFilesystem`, `DisableSandboxSyscalls`, ohne `CheckSpace` und ohne `DownloadUser` (ADR-020, TESTLOG T-24). Auf dem Gerät zu bestätigen | Gerätetest | 2 |
+| O-13 | Arch-Linux-ARM-Signaturschlüssel: **geklärt** – `68B3537F…2BDBE6A6` signiert den Tarball und steht als `archlinuxarm-trusted` im Paket `archlinuxarm-keyring` (ADR-018). **Offen:** Rotation – ein neuer Schlüssel erfordert ein App-Update; die App meldet dann „Signatur ungültig“ statt still zu akzeptieren | App-Update-Prozess | 7 |
 | O-14 | Amazon-Gerätespezifikationsseite ließ sich in Phase 0 nur über Suchmaschinen-Auszüge lesen (dynamische Seite); RAM-Varianten (12/16 GB?) noch zu bestätigen | Erneuter Abruf / Gerät | 1 |
-| O-15 | PRoot-Termux-Fork konnte in Phase 0 nicht gebaut werden (Build fremden Codes in der Umgebung nicht freigegeben); Build-Fähigkeit mit NDK ist ungeprüft | Phase-2-CI | 2 |
+| O-15 | ~~PRoot-Build mit NDK ungeprüft~~ – **erledigt:** PRoot + talloc bauen mit NDK r30 (arm64, 16 KB) und auf dem Host (TESTLOG T-20) | – | erledigt |
 | O-16 | Kein Test auf echtem Gerät oder Emulator: Die Build-Umgebung hat keine Hardware-Virtualisierung (kein `/dev/kvm`), ARM64-Images laufen dort nicht. `NativeProbeInstrumentedTest` und die UI sind nur kompiliert, nicht ausgeführt | Tablet / CI mit Gerät | 1 (Gate G1) |
 | O-17 | Gradle-Wrapper ohne `distributionSha256Sum`: Die Prüfsumme ließ sich in der Umgebung nicht aus offizieller Quelle laden (Host gesperrt). Die CI prüft den Wrapper-JAR über `gradle/actions` | Prüfsumme von gradle.org eintragen | 1 |
 | O-18 | Status der Kindprozess-Beschränkung ist über öffentliche APIs nicht auslesbar; die App zeigt nur einen Hinweis. Später ggf. indirekte Erkennung (Prozess wird unerwartet mit SIGKILL beendet) | Phase 4 | 4 |
 | O-19 | UI nur in Deutsch; Englisch als Standardsprache + Übersetzungen fehlen | Phase 7 | 7 |
 | O-20 | ~~CI-Workflow noch nie auf GitHub gelaufen~~ – **erledigt**: erster Lauf auf `eaf3598` (push + pull_request) erfolgreich, siehe TESTLOG T-18 | – | 1 |
+| O-21 | **Haupt-Blocker-Kandidat:** Ob Android 16 auf dem Tablet PRoot zulässt (ptrace auf eigene Kinder, `execve` von `libproot-loader.so` aus `nativeLibraryDir`, `mmap PROT_EXEC` der Gast-Binaries, seccomp-Filter der App), ist **nicht auf dem Gerät geprüft**. Hier wurde nur Host + qemu-user getestet; qemu-user kann ptrace nicht emulieren, daher lief das ARM64-`libproot.so` selbst nie. Falls blockiert: konkrete Fehlermeldung aus dem App-Protokoll/Selbsttest in TESTLOG eintragen | Gerätetest | 2 (Gate G2) |
+| O-22 | Phantom-Prozess-Limit (32): Paketbauten (`makepkg`, `cargo`, `gcc -j`) erzeugen leicht mehr Prozesse; Android kann dann Prozesse mit SIGKILL beenden. Die App zeigt die Anzahl an, kann das Limit aber nicht aufheben | Gerätetest, ggf. Entwickleroption | 4 |
+| O-23 | Release-Build mit R8: BouncyCastle/commons-compress werden verkleinert; Signaturprüfung und Entpacken sind im minifizierten APK **nicht** getestet (kein Gerät) | Gerätetest des Release-APKs | 2 |
+| O-24 | Instanz-Speicher: 2,1 GB nach dem Entpacken; gemessen (Host) 2,6 GB nach `-Syu`, Entfernen der Kernel-Pakete und Installation der Entwicklerwerkzeuge inkl. pacman-Cache. Die App leert den Paket-Cache (`pacman -Scc`) noch nicht automatisch. Hardlinks werden kopiert (Android/SELinux) – das kostet Platz | Messung auf dem Gerät | 4 |
+| O-25 | DNS-Ausweichserver (9.9.9.9/1.1.1.1), falls Android keine DNS-Server meldet: Datenschutz-Einstellung (abschaltbar/wählbar) fehlt noch; Private DNS (DoT) von Android wird im Gast nicht genutzt | Einstellungen | 4 |
+| O-26 | Terminal: kein Maus-Reporting (z. B. für `htop`-Klicks, `vim` mit `mouse=a`), Textauswahl nur als „Bildschirm kopieren“ | Phase 4 | 4 |
+| O-27 | Terminal: breite Zeichen (CJK, Emoji) belegen eine statt zwei Zellen | Phase 4 | 4 |
+| O-28 | `gdb`/`strace` im Gast: ptrace ist durch PRoot belegt; `strace` geht gar nicht, `gdb` nur eingeschränkt | dokumentiert (ADR-023) | – |
+| O-29 | AUR: keine rekursive Auflösung von AUR-Abhängigkeiten, keine App-Oberfläche dafür (nur `aether-aur-build` im Terminal) | Phase 4 | 4 |

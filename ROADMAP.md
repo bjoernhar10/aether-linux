@@ -30,30 +30,36 @@ Scheitert ein Gate, greifen die Alternativen aus [docs/RISKS.md](docs/RISKS.md).
 Start aus `nativeLibraryDir` ok, `ptrace_syscall_trace=ok`. Seitengröße und
 seccomp-Ergebnisse sind dokumentiert (TESTLOG).
 
-## Phase 2 – PRoot-Integration
+## Phase 2 – Linux-Runtime: PRoot + Arch Linux ARM + Terminal 🔶 (Code fertig, auf Host geprüft, Gates G2/G3 auf dem Gerät offen)
 
-- PRoot (Termux-Fork) + talloc mit NDK bauen → `libproot.so`, `libproot-loader.so`
-- `ProotBackend` + `RuntimeBackend`-Interface
-- Test mit minimalem statischem aarch64-RootFS (z. B. busybox) aus App-Assets
-- Messung: Syscall-Overhead, Verhalten bei blockierten Syscalls (`clone3`, `rseq`, `shmget`)
+Umfasst die ursprünglichen Phasen 2 und 3 sowie Teile von Phase 4.
 
-**Gate G2:** Interaktive Shell in Minimal-RootFS, `fork`/`exec`/Pipes/Signale funktionieren,
-App-Neustart und Sitzungsende ohne Zombie-Prozesse.
+- [x] PRoot (Termux-Fork) + talloc aus Quelltext mit NDK → `libproot.so`, `libproot-loader.so` (ADR-017)
+- [x] `ProotRuntime` mit Bindings, root/`--change-id`, `--kill-on-exit` (ADR-022)
+- [x] RootFS: HTTPS-Download mit Fortsetzung, OpenPGP-Prüfung (ADR-018), sichere Extraktion (ADR-019)
+- [x] Konfiguration: pacman ohne Sandbox, HTTPS-Spiegel, DNS aus Android, nsswitch (ADR-020)
+- [x] Ersteinrichtung: Keyring, Kernel-Pakete entfernen, `pacman -Syu`, Benutzer
+- [x] Terminal: eigener Emulator, PTY über JNI, Tabs, Hardware-Tastatur (ADR-024/025)
+- [x] Foreground Service `specialUse` für Installation und Sitzungen (ADR-026)
+- [x] Selbsttest in der App, Entwicklerwerkzeug-Profil, AUR-Vorbereitung (ADR-021)
+- [x] Host-E2E-Test mit echtem RootFS (qemu-user), CI-Rauchtest von PRoot
+- [ ] Alles auf dem Tablet ausführen; Blocker dokumentieren (O-16, O-21)
+- [ ] Messung: Syscall-Overhead, Verhalten bei blockierten Syscalls (`clone3`, `rseq`)
 
-## Phase 3 – Arch Linux ARM Bootstrap + Terminal
-
-- `RootfsManager`: Download (Nutzeraktion), Signaturprüfung, Entpacken (Hardlinks,
-  Eigentümer-Metadaten), Erst-Einrichtung (`pacman-key`, `pacman.conf`, Locale, Nutzer)
-- Ersatzdateien für `/proc`, `resolv.conf`-Bridge
-- Terminal-Ansicht (terminal-view), Hardware-Tastatur, Mehrfach-Sitzungen
+**Gate G2:** Interaktive Shell im Arch-RootFS auf dem Tablet, `fork`/`exec`/Pipes/Signale
+funktionieren, App-Neustart und Sitzungsende ohne Zombie-Prozesse.
 
 **Gate G3:** `pacman -Syu` und `pacman -S base-devel` laufen fehlerfrei; `makepkg` baut
 ein kleines Paket; Sitzung überlebt 1 h im Hintergrund (Foreground Service).
 
+## Phase 3 – (aufgegangen in Phase 2)
+
+Gate G3 bleibt bestehen und wird auf dem Gerät geprüft.
+
 ## Phase 4 – Sitzungs- und Prozessmanagement
 
-- `SessionService` (FGS `specialUse`), Benachrichtigung, sauberes Beenden
-- `ProcessSupervisor`: Prozesszählung, Phantom-Limit-Warnung, Logs
+- [x] Foreground Service, Benachrichtigung, sauberes Beenden (in Phase 2 vorgezogen)
+- [x] Prozesszählung über `/proc` (in Phase 2 vorgezogen); Warnung bei Annäherung ans Limit offen
 - Speicher: Backup/Restore des RootFS, Reparatur, Löschen
 - Dateifreigabe über Storage Access Framework
 

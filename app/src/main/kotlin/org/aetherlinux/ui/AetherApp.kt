@@ -1,6 +1,13 @@
 package org.aetherlinux.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +17,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -35,12 +43,16 @@ import org.aetherlinux.ui.compat.CompatibilityScreen
 import org.aetherlinux.ui.compat.CompatibilityViewModel
 import org.aetherlinux.ui.home.HomeScreen
 import org.aetherlinux.ui.home.HomeViewModel
+import org.aetherlinux.ui.instance.InstanceScreen
+import org.aetherlinux.ui.instance.InstanceViewModel
+import org.aetherlinux.ui.terminal.TerminalScreen
 import org.aetherlinux.ui.runtime.RuntimePrototypeScreen
 import org.aetherlinux.ui.runtime.RuntimePrototypeViewModel
 
 enum class Destination(@StringRes val label: Int, val icon: ImageVector) {
     HOME(R.string.nav_home, Icons.Filled.Home),
     COMPAT(R.string.nav_compat, Icons.Filled.CheckCircle),
+    TERMINAL(R.string.nav_terminal, Icons.Filled.PlayArrow),
     RUNTIME(R.string.nav_runtime, Icons.Filled.Build),
     ABOUT(R.string.nav_about, Icons.Filled.Info),
 }
@@ -52,13 +64,43 @@ enum class Destination(@StringRes val label: Int, val icon: ImageVector) {
 @Composable
 fun AetherApp(container: AppContainer) {
     var current by rememberSaveable { mutableStateOf(Destination.HOME) }
-    val homeViewModel: HomeViewModel = viewModel { HomeViewModel(container.instanceRepository, container.linuxRuntime, container.processSupervisor) }
+    // Benachrichtigung des Foreground Service (Installation/Sitzungen) – ohne
+    // Erlaubnis läuft der Dienst trotzdem, nur unsichtbar in der Leiste.
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    var openInstance by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSession by rememberSaveable { mutableStateOf<Int?>(null) }
+    val homeViewModel: HomeViewModel = viewModel {
+        HomeViewModel(container.instanceRepository, container.linuxRuntime, container.processSupervisor) { name, user ->
+            container.linuxManager.createAndInstall(name, user)
+        }
+    }
     val compatViewModel: CompatibilityViewModel = viewModel { CompatibilityViewModel(container.compatibilityChecker) }
     val runtimeViewModel: RuntimePrototypeViewModel = viewModel { RuntimePrototypeViewModel(container.probeExecutor) }
 
     val content: @Composable (Modifier) -> Unit = { modifier ->
         when (current) {
-            Destination.HOME -> HomeScreen(homeViewModel, modifier)
+            Destination.HOME -> when (val id = openInstance) {
+                null -> HomeScreen(homeViewModel, onOpenInstance = { openInstance = it }, modifier = modifier)
+                else -> {
+                    val instanceViewModel: InstanceViewModel = viewModel(key = "instance-$id") {
+                        InstanceViewModel(id, container.instanceRepository, container.linuxManager, container.sessionManager)
+                    }
+                    InstanceScreen(
+                        instanceViewModel,
+                        onOpenTerminal = { sessionId -> selectedSession = sessionId; current = Destination.TERMINAL },
+                        onBack = { openInstance = null },
+                        modifier = modifier,
+                    )
+                }
+            }
+            Destination.TERMINAL -> TerminalScreen(container.sessionManager, selectedSession, { selectedSession = it }, modifier)
             Destination.COMPAT -> CompatibilityScreen(compatViewModel, modifier)
             Destination.RUNTIME -> RuntimePrototypeScreen(runtimeViewModel, modifier)
             Destination.ABOUT -> AboutScreen(BuildConfig.VERSION_NAME, modifier)

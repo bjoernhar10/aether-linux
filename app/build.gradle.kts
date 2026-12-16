@@ -9,8 +9,8 @@ android {
     defaultConfig {
         // Platzhalter bis zur Festlegung (OPEN-ISSUES O-09).
         applicationId = "org.aetherlinux"
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 2
+        versionName = "0.2.0-phase2"
     }
 
     buildTypes {
@@ -27,6 +27,10 @@ android {
             // damit execve() sie starten kann (W^X, ADR-002). Mit komprimiert
             // in der APK verbleibenden Bibliotheken wäre das nicht der Fall.
             useLegacyPackaging = true
+        }
+        resources {
+            // bcprov/bcpg/bcutil enthalten dieselbe BouncyCastle-Lizenzdatei.
+            pickFirsts += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
         }
     }
 
@@ -48,6 +52,9 @@ dependencies {
     implementation(project(":runtime:process"))
     implementation(project(":runtime:proot"))
     implementation(project(":runtime:nativeprobe"))
+    implementation(project(":runtime:prootnative"))
+    implementation(project(":runtime:linux"))
+    implementation(project(":runtime:pty"))
     implementation(project(":engine:terminal"))
     implementation(project(":engine:desktop"))
     implementation(project(":rootfs"))

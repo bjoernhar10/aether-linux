@@ -5,13 +5,14 @@
     <string name="nav_home">Übersicht</string>
     <string name="nav_compat">Kompatibilität</string>
     <string name="nav_runtime">Runtime</string>
+    <string name="nav_terminal">Terminal</string>
     <string name="nav_about">Info</string>
 
     <string name="home_title">Übersicht</string>
     <string name="home_device">Gerät</string>
     <string name="home_runtime">Linux-Runtime</string>
     <string name="home_instances">Instanzen</string>
-    <string name="home_no_instances">Noch keine Linux-Instanz. Die Installation von Arch Linux ARM folgt in Phase 3.</string>
+    <string name="home_no_instances">Noch keine Linux-Instanz installiert.</string>
     <string name="home_processes">Von Aether gestartete Prozesse: %1$d (Android-Limit systemweit: %2$d)</string>
     <string name="runtime_available">Verfügbar</string>
 
@@ -44,4 +45,34 @@
     <string name="status_fail">Fehler</string>
     <string name="working">Läuft …</string>
     <string name="error_prefix">Fehler: %1$s</string>
+
+    <!-- Phase 2: Linux-Runtime -->
+    <string name="notification_channel">Linux-Sitzungen</string>
+    <string name="notification_stop_all">Alle beenden</string>
+    <string name="notification_setup">Installation läuft</string>
+    <string name="notification_selftest">Selbsttest läuft</string>
+    <plurals name="notification_sessions">
+        <item quantity="one">%d Linux-Sitzung aktiv</item>
+        <item quantity="other">%d Linux-Sitzungen aktiv</item>
+    </plurals>
+    <string name="install_arch">Arch Linux ARM installieren</string>
+    <string name="install_dialog_text">Lädt das offizielle Arch-Linux-ARM-Archiv (ca. 830 MB) über HTTPS, prüft die OpenPGP-Signatur und entpackt es (ca. 2,1 GB). Danach wird pacman eingerichtet und das System aktualisiert.</string>
+    <string name="install_name">Name</string>
+    <string name="install_user">Linux-Benutzer (optional, für makepkg/AUR)</string>
+    <string name="install_start">Installieren</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="back">Zurück</string>
+    <string name="instance_terminal_root">Terminal (root)</string>
+    <string name="instance_terminal_user">Terminal (%1$s)</string>
+    <string name="instance_selftest">Selbsttest</string>
+    <string name="instance_devtools">Entwicklerwerkzeuge installieren</string>
+    <string name="instance_upgrade">System aktualisieren</string>
+    <string name="instance_add_user">Benutzer anlegen</string>
+    <string name="instance_delete">Instanz löschen</string>
+    <string name="instance_delete_confirm">Die Instanz und alle Dateien darin werden gelöscht. Fortfahren?</string>
+    <string name="instance_retry">Installation fortsetzen</string>
+    <string name="instance_limits">PRoot ist keine VM: kein systemd, keine Kernelmodule, kein Docker. Alle Linux-Benutzer laufen unter derselben Android-UID – es gibt keine Rechtetrennung im Gast.</string>
+    <string name="terminal_empty">Keine Sitzung. Öffne eine Instanz und starte ein Terminal.</string>
+    <string name="terminal_close">Sitzung beenden</string>
+    <string name="terminal_processes">Prozesse: %1$d (Android-Limit systemweit: %2$d)</string>
 </resources>

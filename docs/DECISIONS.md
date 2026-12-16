@@ -86,7 +86,7 @@ Klassen ohne Container testbar sind.
 (Phase 4+) wird Hilt erneut bewertet.
 
 ## ADR-013 – Kein JNI in Phase 1
-**Status:** angenommen (Phase 1)
+**Status:** abgelöst durch ADR-024 (Phase 2)
 Prozessstart (`ProcessBuilder`), Seitengröße (`Os.sysconf`), ELF-Prüfung (Kotlin) und
 Speicherabfragen (`StatFs`, `ActivityManager`) brauchen kein JNI. JNI kommt erst, wo es
 unvermeidbar ist: PTY für das Terminal (Phase 3) und Display-Server (Phase 5).
@@ -111,9 +111,113 @@ Gemeinsame Build-Konfiguration in `build-logic/` (Convention-Plugins), Versionen
 `gradle/libs.versions.toml`.
 
 ## ADR-016 – Keine Berechtigungen, keine Sicherung von App-Daten
-**Status:** angenommen (Phase 1)
+**Status:** teilweise abgelöst durch ADR-026 (Berechtigungen); Backup-Ausschluss gilt weiter
 Die App fordert in Phase 1 keine Berechtigung an (auch nicht `INTERNET`). Cloud-Backup und
 Gerät-zu-Gerät-Übertragung sind über `dataExtractionRules`/`fullBackupContent` vollständig
 ausgeschlossen (`allowBackup=false` allein wirkt ab Android 12 nicht mehr auf D2D-Transfers).
 Versteckte Systemeinstellungen (z. B. der Phantom-Prozess-Schalter) werden nicht gelesen –
 nur öffentliche APIs.
+
+## ADR-017 – PRoot und talloc aus Quelltext in `third_party/`, Build mit CMake
+**Status:** angenommen (Phase 2)
+**Kontext:** Vorgebaute PRoot-Binaries (Termux-Pakete) würden eine Termux-Abhängigkeit und
+ungeprüfte Binärdateien einführen.
+**Entscheidung:** Quelltext des Termux-PRoot-Forks (Commit `3135229`, GPL-2.0+) und von
+talloc 2.4.2 (LGPL-3.0+, per SHA-256 geprüftes Ubuntu-Orig-Tarball) liegen in `third_party/`.
+`runtime/prootnative` baut daraus mit CMake/NDK zwei *Programme*:
+`libproot.so` (PIE) und `libproot-loader.so` (statisch, `-nostdlib`, Text an
+`LOADER_ADDRESS` aus `arch.h`, `--no-gc-sections`, damit `pokedata_workaround` erhalten bleibt).
+`loader-info.c` (Offset des Workarounds) wird beim Build per `nm` erzeugt statt aus Termux
+übernommen. Der eingebettete Loader ist deaktiviert (`PROOT_UNBUNDLE_LOADER`), PRoot findet
+ihn über `PROOT_LOADER` in `nativeLibraryDir` (W^X, ADR-002). Dieselbe CMake-Datei baut auf
+einem Linux-Host (CI-Rauchtest, E2E-Test). Eigene Patches: `third_party/README.md`.
+
+## ADR-018 – RootFS nur über HTTPS-Spiegel, Integrität über gepinnte OpenPGP-Signatur
+**Status:** angenommen (Phase 2)
+Arch Linux ARM veröffentlicht zum Tarball eine `.sig` (OpenPGP, Schlüssel
+`68B3537F39A313B3E574D06777193F152BDBE6A6`, „Arch Linux ARM Build System“, identisch im
+Paket `archlinuxarm-keyring`) und eine `.md5`. MD5 ist keine Integritätsgarantie und wird
+nicht verwendet. Der öffentliche Schlüssel liegt als Ressource in `:rootfs`, die Prüfung
+(BouncyCastle-Lightweight-API, kein JCA-Provider) verlangt exakt diesen Fingerabdruck,
+lehnt widerrufene Schlüssel, Textsignaturen sowie MD5/SHA-1/RIPEMD-Hashes ab.
+Nur Spiegel mit gültigem TLS-Zertifikat (`de3`, `ca.us`, `fl.us`, `mi.us`; geprüft
+2026-12-16) – `os.archlinuxarm.org` leitet auf Spiegel um, von denen mehrere ungültige
+Zertifikate haben. Fortsetzen abgebrochener Downloads per HTTP-Range; Umleitungen werden
+manuell verfolgt und dürfen HTTPS nicht verlassen.
+
+## ADR-019 – Eigener, sicherer Tar-Extraktor in Kotlin
+**Status:** angenommen (Phase 2)
+Android-Apps können keine Eigentümer setzen, keine Gerätedateien anlegen und (unter
+SELinux) keine Hardlinks im Datenverzeichnis. `RootfsExtractor` (commons-compress):
+normalisiert Pfade, verweigert `..`/absolute Pfade, schreibt nie durch Symlinks
+(Elternpfade werden ohne Folgen geprüft), lehnt Symlinks ab, die relativ aus dem RootFS
+zeigen, **kopiert** Hardlinks, überspringt FIFOs/Geräte, entfernt setuid/setgid und setzt
+Verzeichnisrechte erst am Ende. Entpackt wird in ein Staging-Verzeichnis und erst nach
+Erfolg (0 abgelehnte Einträge) atomar verschoben. Gemessen: 49 104 Einträge, 2,1 GB, 0 abgelehnt.
+
+## ADR-020 – Gast-Konfiguration: pacman ohne Sandbox, DNS aus Android, HTTPS-Spiegel
+**Status:** angenommen (Phase 2)
+`ArchConfigurator` schreibt beim Installieren:
+`pacman.conf` mit `DisableSandboxFilesystem`/`DisableSandboxSyscalls` (Landlock/seccomp von
+pacman ≥ 7 schlagen unter PRoot fehl), ohne `CheckSpace` (statfs unter PRoot unzuverlässig),
+`DownloadUser` auskommentiert (kein setuid/`setgroups`); `mirrorlist` nur mit HTTPS-Spiegeln;
+`nsswitch.conf` `hosts: files myhostname dns` (ohne `resolve`/`mymachines`, da kein
+systemd-resolved); `hosts`, `hostname`, `locale.conf` (`C.UTF-8`), `machine-id`.
+`resolv.conf` wird **bei jedem Start** aus den DNS-Servern der aktiven Android-Verbindung
+(`LinkProperties`) erzeugt; nur wenn Android keine liefert, werden 9.9.9.9/1.1.1.1 benutzt
+(OPEN-ISSUES O-25). Die Ersteinrichtung (`ArchBootstrap`) initialisiert den Keyring
+(`pacman-key --init`, `--populate archlinuxarm`), entfernt Kernel/Firmware-Pakete (unter
+PRoot nutzlos, ~500 MB) und führt `pacman -Syu` aus.
+
+## ADR-021 – AUR: vorbereitet, in Schritten Benutzer ↔ root, kein AUR-Helper
+**Status:** angenommen (Phase 2)
+`makepkg` verweigert root, `sudo` funktioniert unter PRoot nicht (setuid wird nicht
+ausgewertet). `/usr/local/bin/aether-aur-build` zerlegt einen Build in `fetch` (Benutzer),
+`install-deps` (root, nur Paketquellen), `build` (Benutzer, `makepkg`), `install`
+(root, `pacman -U`); die App startet jeden Schritt als eigenen PRoot-Prozess mit passender
+Identität. Warnung, wenn `arch=()` weder `aarch64` noch `any` enthält. Keine rekursiven
+AUR-Abhängigkeiten, kein yay/paru (bräuchten sudo).
+
+## ADR-022 – Virtuelle Dateisysteme: echte Binds, Ersatzdateien nur bei Bedarf
+**Status:** angenommen (Phase 2)
+Gebunden werden `/dev`, `/proc`, `/sys`, ein App-eigenes Verzeichnis als `/dev/shm`,
+`/dev/fd` und `/dev/std*`, ein leeres Verzeichnis über `/sys/fs/selinux` (sonst halten
+Gast-Programme SELinux für aktiv). Ersatzdateien für `/proc/{loadavg,stat,uptime,version,
+vmstat}`, `/proc/sys/kernel/cap_last_cap` und `inotify/max_user_watches` werden nur
+gebunden, wenn die echte Datei für die App **nicht lesbar** ist (Android-SELinux) –
+nicht pauschal, damit echte Werte erhalten bleiben. Keine Fake-Mounts für cgroups,
+Kernelmodule oder systemd.
+
+## ADR-023 – Paketkompatibilität wird angezeigt, nicht verschleiert
+**Status:** angenommen (Phase 2)
+`PackageCompatibility` kennzeichnet Pakete als unterstützt, eingeschränkt oder nicht
+unterstützt (nicht unterstützt: systemd als Init/Dienste, docker/podman, flatpak, Kernel/dkms,
+strace – ptrace ist durch PRoot belegt –, sudo; eingeschränkt: gdb, openssh-Server, base-devel). Es gibt keine Attrappen (`systemctl`-Ersatz o. ä.);
+pacman-Hooks, die systemd brauchen, melden selbst „Skipped: Current root is not booted“.
+
+## ADR-024 – PTY über eine kleine JNI-Bibliothek
+**Status:** angenommen (Phase 2), löst ADR-013 ab
+Java kann kein Pseudo-Terminal öffnen. `libaetherpty.so` (≈ 10 KB, C, `-Werror`) stellt
+`createSubprocess` (posix_openpt, fork, setsid, TIOCSCTTY, close_range, execve),
+`setWindowSize`, `waitFor`, `sendSignal`, `close` bereit. Ein-/Ausgabe läuft über
+`ParcelFileDescriptor`-Streams. Das Beenden schickt SIGHUP an die Prozessgruppe, nach 2 s
+SIGKILL; PRoot läuft mit `--kill-on-exit`.
+
+## ADR-025 – Eigener Terminal-Emulator statt Termux-Bibliothek
+**Status:** angenommen (Phase 2)
+Die Termux-`terminal-emulator`-Bibliothek gibt es nicht auf Maven Central (nur über
+JitPack-Builds aus dem Termux-App-Repository); eine Kopie hätte eine große Fremdcodebasis
+und eine Bindung an Termux-Code mitgebracht. `:engine:terminal`
+enthält einen getesteten VT100/xterm-Teilumfang (UTF-8, CSI/OSC/DCS, alternativer Bildschirm,
+Scrollbereiche, SGR 16/256/RGB, DEC-Linienzeichen, Bracketed Paste, Scrollback 2000 Zeilen),
+der für Shell, `pacman`, `vim`, `nano`, `htop`, `less` genügt. Bekannte Lücken: breite
+CJK-Zeichen/Emoji (O-27), Maus-Reporting.
+
+## ADR-026 – Berechtigungen: INTERNET, Netzwerkstatus, Foreground Service `specialUse`, Benachrichtigungen
+**Status:** angenommen (Phase 2)
+`INTERNET` (RootFS-Download, pacman), `ACCESS_NETWORK_STATE` (DNS-Server der aktiven
+Verbindung), `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_SPECIAL_USE` (Installation und
+Terminal-Sitzungen laufen weiter, wenn die App im Hintergrund ist – kein anderer FGS-Typ
+passt), `POST_NOTIFICATIONS` (sichtbare Laufend-Benachrichtigung mit „Alle beenden“; ohne
+Erlaubnis läuft der Dienst trotzdem). Der Dienst läuft nur, solange eine Sitzung oder
+Installation aktiv ist (Referenzzählung), und startet nie von selbst.

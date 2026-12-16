@@ -6,12 +6,16 @@ Aether Linux ist eine eigenständige Open-Source-Android-App (GPLv3) und soll ei
 Alternative zu UserLAnd und Termux werden. Ziel ist ein vollwertiger
 Arch-Linux-ARM-Desktop (KDE Plasma) auf Tablets mit physischer Tastatur und Maus.
 
-> **Projektstatus: Phase 1 – technische Grundlage der Android-App.**
-> Die App baut (Kotlin, Jetpack Compose, Material 3, NDK) und enthält eine
-> Gerätekompatibilitätsprüfung sowie einen Runtime-Prototyp, der ein paketiertes
-> natives Testprogramm (`libaetherprobe.so`) ausführt. Eine Linux-Umgebung
-> (PRoot, Arch Linux ARM) ist **noch nicht** enthalten. Auf dem Zielgerät wurde
-> die App noch nicht getestet (Gate G1 offen, siehe [docs/TESTLOG.md](docs/TESTLOG.md)).
+> **Projektstatus: Phase 2 – Linux-Runtime (Terminal, noch kein Desktop).**
+> Die App installiert das offizielle Arch-Linux-ARM-RootFS (HTTPS, OpenPGP-geprüft),
+> richtet pacman ein und öffnet Bash-Terminals unter PRoot – als root oder als
+> Linux-Benutzer. PRoot und talloc werden aus Quelltext mit dem NDK gebaut.
+> **Geprüft** ist die komplette Kette auf einem Linux-Host mit qemu-user
+> (Installation, `pacman -Syu`, Paketinstallation, git/Python/Node.js/GCC/Rust/OpenSSH,
+> AUR-Build, Persistenz – siehe [docs/TESTLOG.md](docs/TESTLOG.md)).
+> **Nicht geprüft** ist sie auf dem Tablet bzw. unter Android 16: Es stand kein Gerät
+> und kein ARM-Emulator zur Verfügung (O-16). Ob Android die PRoot-Ausführung auf dem
+> Gerät zulässt, ist deshalb noch offen – siehe [Grenzen](#grenzen).
 
 ## Ziele
 
@@ -38,6 +42,28 @@ deshalb PRoot und dessen ELF-Loader als `lib*.so` in der APK aus. PRoot fängt j
 die unveränderten Arch-Binaries, ohne dass Android einen direkten `execve()` auf
 eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
+## Was funktioniert (Phase 2)
+
+- Instanz anlegen: Download (Fortschritt, Fortsetzung, Spiegel-Ausweichen), Signaturprüfung,
+  sicheres Entpacken, Konfiguration, Ersteinrichtung (Keyring, `pacman -Syu`, Benutzer)
+- Terminal mit mehreren Sitzungen (Tabs), Hardware-Tastatur, Sondertastenleiste,
+  Kopieren/Einfügen, Scrollback; Sitzungen laufen im Foreground Service weiter
+- root- und Benutzer-Sitzungen (`useradd` im Gast), Prozessanzahl gegen das Phantom-Limit
+- Selbsttest in der App: `uname -m`, `os-release`, pacman, DNS, HTTPS, Prozesse/Signale,
+  Paketinstallation, Persistenz, Benutzer – Ergebnis teilbar
+- „Entwicklerwerkzeuge installieren“ (base-devel, git, python, nodejs, gcc, rust, openssh …)
+- AUR vorbereitet: `aether-aur-build fetch|install-deps|build|install` (ohne sudo, ADR-021)
+
+## Grenzen
+
+PRoot ist **keine** virtuelle Maschine. Es gibt kein systemd (kein PID 1, keine Dienste
+über `systemctl`), kein Docker/Podman/Flatpak (keine Namespaces/cgroups), keine
+Kernelmodule und kein `sudo` (setuid wird nicht ausgewertet; root-Sitzung benutzen).
+`strace` geht nicht (ptrace ist durch PRoot belegt). Alle Linux-Benutzer laufen unter
+derselben Android-UID. Die App täuscht nichts davon vor; `PackageCompatibility` nennt
+die Grenzen pro Paket. Android kann Hintergrundprozesse beenden, wenn mehr als 32
+Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
+
 ## Dokumentation
 
 | Dokument | Inhalt |
@@ -50,6 +76,8 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
 | [docs/OPEN-ISSUES.md](docs/OPEN-ISSUES.md) | Offene Probleme und Fragen |
 | [docs/TESTLOG.md](docs/TESTLOG.md) | Tatsächlich durchgeführte Tests mit Ergebnissen |
 | [tools/probe/README.md](tools/probe/README.md) | Machbarkeits-Sonde für das Zielgerät |
+| [tools/runtime-e2e/README.md](tools/runtime-e2e/README.md) | Ende-zu-Ende-Test der Runtime auf einem Linux-Host |
+| [third_party/README.md](third_party/README.md) | PRoot/talloc: Herkunft, Lizenzen, eigene Patches |
 
 ## Repository-Struktur
 
@@ -59,18 +87,23 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
 ├── core/common/            Dispatcher, Logging, Hilfsfunktionen
 ├── runtime/api/            Linux-Runtime-Schnittstellen (LaunchSpec, ProcessRunner, LinuxRuntime)
 ├── runtime/process/        Prozessverwaltung (ProcessBuilder, Timeouts, Supervisor)
-├── runtime/proot/          PRoot-Integration (Kommandozeile, Konfiguration, Verfügbarkeit)
+├── runtime/proot/          PRoot-Integration (Kommandozeile, Bindings, Verfügbarkeit)
+├── runtime/prootnative/    NDK/CMake-Build von PRoot + Loader aus third_party/
+├── runtime/pty/            Pseudo-Terminal (JNI) für Terminal-Sitzungen
+├── runtime/linux/          Gast-Umgebung: Ersteinrichtung, Benutzer, Pakete, Selbsttest
 ├── runtime/nativeprobe/    NDK-Build von libaetherprobe.so + Runtime-Prototyp
-├── engine/terminal/        Terminal-Engine (Schnittstellen, Größenberechnung)
+├── engine/terminal/        Terminal-Emulator (VT100/xterm-Teilumfang), Tastenkodierung
 ├── engine/desktop/         Desktop-Engine (Schnittstellen, Auflösung/Skalierung)
-├── rootfs/                 RootFS-Verwaltung (Quellen, Archiv-Sicherheitsregeln)
+├── rootfs/                 RootFS: Download, Signaturprüfung, Extraktion, Konfiguration, AUR
 ├── storage/                Speicherverwaltung (Pfade, freier Speicher)
 ├── instance/               Instanzverwaltung (Metadaten, atomare Persistenz)
 ├── backup/                 Backup-Verwaltung (Manifest, Benennung)
 ├── compat/                 Gerätekompatibilität (Fakten sammeln, bewerten)
 ├── build-logic/            Gradle-Convention-Plugins
 ├── gradle/libs.versions.toml  zentrale Versionen
+├── third_party/            PRoot (GPL-2.0+) und talloc (LGPL-3.0+) im Quelltext
 ├── tools/probe/            aether-probe (C): misst Android-Grenzen auf dem Gerät
+├── tools/runtime-e2e/      Host-Ende-zu-Ende-Test (echtes Arch-RootFS, qemu-user)
 └── docs/                   Machbarkeit, Risiken, Entscheidungen, offene Punkte, Tests
 ```
 
@@ -89,14 +122,17 @@ oder über `ANDROID_HOME`).
 ./gradlew assembleDebugAndroidTest   # Gerätetests bauen
 ./gradlew connectedDebugAndroidTest  # Gerätetests auf angeschlossenem ARM64-Gerät
 make -C tools/probe test-host        # Prüfprogramm auf dem Host
+tools/runtime-e2e/run-host-e2e.sh /pfad/arbeitsverzeichnis [--devtools]  # echte Runtime (~6 GB, lange Laufzeit)
 ```
 
-Die App fordert keine Berechtigungen an (auch kein Internet) und enthält keine
-Analyse-, Werbe- oder Crash-Reporting-Bibliotheken.
+Berechtigungen (ADR-026): `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`. Netzwerkzugriffe gibt es nur
+auf Nutzeraktion (Installation) bzw. durch Programme im Gast (pacman, git …). Die App
+enthält keine Analyse-, Werbe- oder Crash-Reporting-Bibliotheken.
 
 ## Lizenz
 
 GNU General Public License v3.0 oder später – siehe [LICENSE](LICENSE).
-Geplante Fremdkomponenten (PRoot: GPL-2.0-or-later, talloc: LGPL-3.0,
-Termux-X11-Server-Code: GPL-3.0, Termux terminal-view: Apache-2.0) sind damit
-kompatibel; siehe ADR-001.
+Enthaltene Fremdkomponenten: PRoot (GPL-2.0-or-later), talloc (LGPL-3.0-or-later),
+BouncyCastle (MIT-artig), Apache Commons Compress (Apache-2.0) – siehe
+[third_party/README.md](third_party/README.md) und ADR-001.

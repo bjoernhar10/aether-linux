@@ -9,7 +9,8 @@ import org.aetherlinux.core.DefaultDispatcherProvider
 import org.aetherlinux.core.DispatcherProvider
 import org.aetherlinux.instance.FileInstanceRepository
 import org.aetherlinux.instance.InstanceRepository
-import org.aetherlinux.runtime.api.LinuxRuntime
+import org.aetherlinux.linux.AndroidHostEnvironment
+import org.aetherlinux.linux.LinuxManager
 import org.aetherlinux.runtime.api.ProcessRunner
 import org.aetherlinux.runtime.nativeprobe.NativeProbeRunner
 import org.aetherlinux.runtime.nativeprobe.ProbeExecutor
@@ -17,6 +18,8 @@ import org.aetherlinux.runtime.process.JvmProcessRunner
 import org.aetherlinux.runtime.process.ProcessSupervisor
 import org.aetherlinux.runtime.proot.ProotConfig
 import org.aetherlinux.runtime.proot.ProotRuntime
+import org.aetherlinux.service.ForegroundTracker
+import org.aetherlinux.session.SessionManager
 import org.aetherlinux.storage.AppPaths
 import org.aetherlinux.storage.StatFsStorageInfo
 import org.aetherlinux.storage.StorageInfo
@@ -35,7 +38,10 @@ interface AppContainer {
     val probeExecutor: ProbeExecutor
     val compatibilityChecker: CompatibilityChecker
     val instanceRepository: InstanceRepository
-    val linuxRuntime: LinuxRuntime
+    val linuxRuntime: ProotRuntime
+    val foregroundTracker: ForegroundTracker
+    val linuxManager: LinuxManager
+    val sessionManager: SessionManager
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -63,13 +69,35 @@ class DefaultAppContainer(context: Context) : AppContainer {
         FileInstanceRepository(paths.instanceStore, dispatchers)
     }
 
-    override val linuxRuntime: LinuxRuntime by lazy {
+    override val linuxRuntime: ProotRuntime by lazy {
+        paths.prootTmpDir.mkdirs()
         ProotRuntime(
             ProotConfig(
                 prootExecutable = paths.nativeExecutable(ProotRuntime.PROOT_LIBRARY),
                 loaderExecutable = paths.nativeExecutable(ProotRuntime.LOADER_LIBRARY),
                 tmpDirectory = paths.prootTmpDir,
+                // Android-Kernel bieten memfd_create (ab 3.17); die ashmem-Nachbildung
+                // ist nur für sehr alte Kernel nötig und bleibt aus.
+                emulateMemfdViaAshmem = false,
             ),
         )
+    }
+
+    override val foregroundTracker: ForegroundTracker by lazy { ForegroundTracker(appContext) }
+
+    override val linuxManager: LinuxManager by lazy {
+        LinuxManager(
+            paths = paths,
+            instances = instanceRepository,
+            runtime = linuxRuntime,
+            runner = processRunner,
+            host = AndroidHostEnvironment(appContext),
+            scope = applicationScope,
+            foreground = foregroundTracker,
+        )
+    }
+
+    override val sessionManager: SessionManager by lazy {
+        SessionManager(linuxManager, foregroundTracker, applicationScope)
     }
 }

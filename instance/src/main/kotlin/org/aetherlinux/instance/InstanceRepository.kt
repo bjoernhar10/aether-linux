@@ -18,6 +18,7 @@ interface InstanceRepository {
     suspend fun load()
     suspend fun create(name: String, sourceId: String): Instance
     suspend fun updateState(id: String, state: InstanceState)
+    suspend fun update(id: String, transform: (Instance) -> Instance)
     suspend fun remove(id: String)
 }
 
@@ -68,6 +69,12 @@ class FileInstanceRepository(
         val current = _instances.value
         require(current.any { it.id == id }) { "unknown instance: $id" }
         persist(current.map { if (it.id == id) it.copy(state = state) else it })
+    }
+
+    override suspend fun update(id: String, transform: (Instance) -> Instance) = mutex.withLock {
+        val current = _instances.value
+        require(current.any { it.id == id }) { "unknown instance: $id" }
+        persist(current.map { if (it.id == id) transform(it).also { n -> require(n.id == id) { "id must not change" } } else it })
     }
 
     override suspend fun remove(id: String) = mutex.withLock {

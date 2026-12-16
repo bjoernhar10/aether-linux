@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Aether Linux fordert in Phase 1 KEINE Berechtigungen an – auch kein INTERNET.
-  Netzwerkzugriff kommt erst mit dem nutzergesteuerten RootFS-Download (Phase 3).
+  Berechtigungen (ADR-016, ergänzt in ADR-026) – alle "normal" bzw. vom Nutzer erteilt:
+  - INTERNET: RootFS-Download und Netzwerkzugriff der Linux-Programme.
+  - ACCESS_NETWORK_STATE: DNS-Server des aktiven Netzwerks für /etc/resolv.conf.
+  - FOREGROUND_SERVICE(_SPECIAL_USE): Sitzungen laufen im Hintergrund weiter.
+  - POST_NOTIFICATIONS: Hinweis auf laufende Sitzungen (Android 13+, wird erfragt).
+  Keine Telemetrie, kein Speicherzugriff, keine Standortdaten.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".AetherApplication"
@@ -28,5 +38,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Hält Linux-Sitzungen im Hintergrund am Leben (ADR-026). -->
+        <service
+            android:name=".service.RuntimeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs user-started Linux shell sessions and package installations (PRoot) that must continue while the app is in the background." />
+        </service>
     </application>
 </manifest>

@@ -13,26 +13,40 @@ object ProotCommandBuilder {
     /** Minimale, deterministische Gast-Umgebung (die Android-Umgebung wird nicht vererbt). */
     val BASE_GUEST_ENVIRONMENT = mapOf(
         "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin",
-        "HOME" to "/root",
         "TERM" to "xterm-256color",
         "LANG" to "C.UTF-8",
         "TMPDIR" to "/tmp",
     )
 
+    fun guestEnvironment(command: GuestCommand): Map<String, String> {
+        val user = command.user
+        return BASE_GUEST_ENVIRONMENT + mapOf(
+            "HOME" to user.home,
+            "USER" to user.name,
+            "LOGNAME" to user.name,
+            "SHELL" to user.shell,
+        ) + command.environment
+    }
+
     fun build(config: ProotConfig, rootfs: File, command: GuestCommand): LaunchSpec {
         require(rootfs.isAbsolute) { "rootfs must be absolute" }
+        val user = command.user
         val args = buildList {
             add("--rootfs=${rootfs.path}")
-            if (config.fakeRoot) add("--root-id")
+            if (user.isRoot) add("--root-id") else add("--change-id=${user.uid}:${user.gid}")
             if (config.linkToSymlink) add("--link2symlink")
             if (config.emulateSysVIpc) add("--sysvipc")
+            if (config.emulateMemfdViaAshmem) add("--ashmem-memfd")
+            if (config.fixSymlinkSize) add("-L")
+            if (config.remapPrivilegedPorts) add("-p")
             if (config.killOnExit) add("--kill-on-exit")
+            config.qemuExecutable?.let { add("--qemu=${it.path}") }
             config.bindings.forEach { add("--bind=${it.toArgument()}") }
             add("--cwd=${command.workingDirectory}")
             // Gast-Umgebung explizit über env(1) setzen, damit nichts von Android durchsickert.
             add("/usr/bin/env")
             add("-i")
-            (BASE_GUEST_ENVIRONMENT + command.environment).forEach { (k, v) -> add("$k=$v") }
+            guestEnvironment(command).forEach { (k, v) -> add("$k=$v") }
             addAll(command.argv)
         }
         return LaunchSpec(

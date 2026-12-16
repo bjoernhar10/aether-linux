@@ -1,0 +1,17 @@
+# Erzeugt loader-info.c: Offset von pokedata_workaround relativ zu _start
+# (entspricht third_party/proot/src/loader/loader-info.awk).
+execute_process(COMMAND "${NM}" "${LOADER}" OUTPUT_VARIABLE symbols RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "nm ${LOADER} fehlgeschlagen")
+endif()
+if(NOT symbols MATCHES "([0-9a-fA-F]+) [A-Za-z] pokedata_workaround\n")
+    message(FATAL_ERROR "Symbol pokedata_workaround nicht gefunden")
+endif()
+set(workaround "0x${CMAKE_MATCH_1}")
+if(NOT symbols MATCHES "([0-9a-fA-F]+) [A-Za-z] _start\n")
+    message(FATAL_ERROR "Symbol _start nicht gefunden")
+endif()
+set(start "0x${CMAKE_MATCH_1}")
+math(EXPR offset "${workaround} - ${start}" OUTPUT_FORMAT DECIMAL)
+file(WRITE "${OUTPUT}.tmp" "#include <unistd.h>\nconst ssize_t offset_to_pokedata_workaround=${offset};\n")
+file(COPY_FILE "${OUTPUT}.tmp" "${OUTPUT}" ONLY_IF_DIFFERENT)

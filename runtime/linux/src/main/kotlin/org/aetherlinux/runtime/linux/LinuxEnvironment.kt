@@ -1,0 +1,62 @@
+package org.aetherlinux.runtime.linux
+
+import java.io.File
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.flow.Flow
+import org.aetherlinux.rootfs.ArchConfigurator
+import org.aetherlinux.rootfs.GuestFiles
+import org.aetherlinux.runtime.api.GuestCommand
+import org.aetherlinux.runtime.api.LaunchSpec
+import org.aetherlinux.runtime.api.ProcessEvent
+import org.aetherlinux.runtime.api.ProcessResult
+import org.aetherlinux.runtime.api.ProcessRunner
+import org.aetherlinux.runtime.proot.Binding
+import org.aetherlinux.runtime.proot.GuestBindings
+import org.aetherlinux.runtime.proot.ProotRuntime
+
+/** Liefert Werte des Host-Systems, die vor jedem Sitzungsstart aktuell sein sollen. */
+interface HostEnvironment {
+    /** DNS-Server des aktiven Netzwerks (Android: LinkProperties). */
+    fun nameservers(): List<String>
+    fun facts(): GuestBindings.HostFacts
+}
+
+/**
+ * Eine installierte Linux-Instanz, bereit zur Ausführung von Gast-Befehlen.
+ * Jeder Start schreibt `/etc/resolv.conf` neu, aktualisiert die Hilfsprogramme
+ * der App im Gast und bereitet die Bind-Mounts vor.
+ */
+class LinuxEnvironment(
+    val rootfs: File,
+    val stateDirectory: File,
+    private val runtime: ProotRuntime,
+    private val runner: ProcessRunner,
+    private val host: HostEnvironment,
+    private val configurator: ArchConfigurator = ArchConfigurator(),
+    /** Zusätzliche Bindungen (nur Host-Tests: z. B. CA-Bündel eines Test-Proxys). */
+    private val extraBindings: List<Binding> = emptyList(),
+    /** Zusätzliche Gast-Umgebung (nur Host-Tests: z. B. https_proxy). */
+    private val extraEnvironment: Map<String, String> = emptyMap(),
+) {
+    val files: GuestFiles get() = GuestFiles(rootfs)
+
+    /** Bereitet eine Sitzung vor und liefert den Host-Prozess für [command]. */
+    fun launchSpec(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): LaunchSpec {
+        configurator.writeResolvConf(files, host.nameservers())
+        configurator.refreshHelpers(files)
+        val bindings = GuestBindings(stateDirectory).prepare(host.facts()) + extraBindings
+        val effective = command.copy(environment = extraEnvironment + command.environment)
+        return runtime.withBindings(bindings).prepare(rootfs, effective).copy(timeout = timeout)
+    }
+
+    suspend fun run(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): ProcessResult =
+        runner.run(launchSpec(command, timeout))
+
+    fun stream(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): Flow<ProcessEvent> =
+        runner.stream(launchSpec(command, timeout))
+
+    companion object {
+        val DEFAULT_TIMEOUT: Duration = 10.minutes
+    }
+}

@@ -191,3 +191,111 @@ vollständig (keine lokal fehlenden Dateien).
 - Schritte: SDK/NDK/CMake-Installation, Probe `test-host`/`test-aarch64`, `./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest`
 - Ergebnis: beide Läufe **erfolgreich** (Job `build`: success)
 - Damit ist der Build auch außerhalb dieser Arbeitsumgebung (frischer Runner) reproduzierbar.
+
+---
+
+## Phase 2 – 2026-12-16 (Linux-Runtime)
+
+### Umgebung
+
+- Wie Phase 1 (x86_64-Container, kein KVM, **kein Android-Gerät**), zusätzlich
+  `qemu-aarch64-static` 8.2.2, cmake, Host-gcc.
+- Netzwerk über einen TLS-abfangenden Egress-Proxy der Sandbox. Für Tests im Gast wird
+  dessen CA zusätzlich gebunden (nur Test, siehe tools/runtime-e2e). Der Sandbox-DNS
+  löst `archlinuxarm.org` nicht auf (Host: `getent` rc=2), `github.com` schon.
+- **Grenze:** qemu-user emuliert kein `ptrace`. Deshalb lief hier ein **x86_64-PRoot**,
+  das die aarch64-Gastprogramme über `--qemu` startet. Das ARM64-`libproot.so` aus der
+  APK wurde gebaut und statisch geprüft, aber **nicht ausgeführt**.
+
+### T-20 PRoot + talloc: Build (NDK und Host)
+
+- NDK r30 (arm64-v8a, API 29): `libproot.so` = ELF64 AArch64 PIE, Interpreter
+  `/system/bin/linker64`, NEEDED nur `libm`, `libdl`, `libc`; `libproot-loader.so` =
+  statisch, Text bei `0x5400000000`, 16-KB-Ausrichtung. Eigener Patch 0001 nötig
+  (fehlendes `#include <string.h>`, `third_party/README.md`).
+- Host-Build (gcc, gleiche CMake-Datei): `libproot.so --root-id -r / sh -c 'id -u; uname -m'`
+  → `0`, `x86_64`. Dieser Rauchtest läuft jetzt auch in der CI.
+
+### T-21 Build, Unit-Tests, Lint (gesamtes Projekt)
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → **BUILD SUCCESSFUL**.
+
+| Modul | Tests | Fehlgeschlagen |
+|---|---|---|
+| `:rootfs` (Signatur, Extraktor, Konfiguration, AUR-Skript) | 21 | 0 |
+| `:runtime:linux` (Benutzer, Pakete; E2E ohne `-Paether.e2e.dir` übersprungen) | 7 (1 übersprungen) | 0 |
+| `:engine:terminal` | 16 | 0 |
+| `:runtime:process` (inkl. `ProcessTree`) | 10 | 0 |
+| `:runtime:proot` | 9 | 0 |
+| übrige Module (app, backup, compat, core, desktop, instance, api, nativeprobe, storage) | 37 | 0 |
+
+- Signaturtest mit echten Dateien: `archlinuxarm-keyring-20240419-2-any.pkg.tar.xz` + `.sig`
+  (signiert von `68B3…E6A6`) → gültig; verändertes Byte → ungültig; fremder Schlüssel → abgelehnt.
+- Lint: 0 Fehler (eine Warnung `InlinedApi` wurde behoben).
+- APK (debug/release) enthält `lib/arm64-v8a/libproot.so`, `libproot-loader.so`,
+  `libaetherpty.so`, `libaetherprobe.so`; Release-APK 3,4 MB (R8).
+
+### T-22 Echte Installation des Arch-Linux-ARM-RootFS (Host)
+
+`ArchEndToEndTest` mit `RootfsInstaller` – derselbe Code wie in der App:
+
+- HTTPS-Download von `de3.mirror.archlinuxarm.org`, 829 367 415 Bytes, 289 s.
+- OpenPGP-Prüfung der `.sig` gegen den gepinnten Schlüssel: gültig (~3 s).
+- Entpacken: 49 104 Einträge, 33 457 Dateien, 2 820 Verzeichnisse, 10 994 Symlinks,
+  1 833 Hardlinks kopiert, 2 112 939 831 Bytes, **0 abgelehnt** (~10 s).
+
+### T-23 Grundbefehle im Gast (PRoot, qemu-user)
+
+`uname -m` → `aarch64`; `/etc/os-release` → `Arch Linux ARM`, `ID=archarm`;
+`pacman --version` → `Pacman v7.1.0 - libalpm v16.0.1`; `bash` 5.3; `id` → root.
+
+### T-24 Ersteinrichtung
+
+`pacman-key --init` (7 s), `--populate archlinuxarm` (1 s), Entfernen von
+`linux-aarch64`/Firmware (11 s), `pacman -Syu --noconfirm` (exit 0, 216 s – pacman 7.1
+mit der Konfiguration aus ADR-020), Benutzer `aether` (uid 1001, Gruppe wheel).
+pacman-Hooks melden für systemd korrekt „Skipped: Current root is not booted“.
+
+### T-25 Selbsttest (`RuntimeSelfTest`, wie in der App)
+
+Alle 9 Prüfungen **PASS**: Architektur, Distribution, pacman, DNS (`getent ahosts github.com`),
+HTTPS (`curl https://archlinuxarm.org/` → 200), Prozesse/Pipes/Signale, Testpaket
+(`pacman -S tree` → `tree 2.1.0-1`), Persistenz, Benutzer-Sitzung (`id -un` → `aether`).
+In Lauf 2 schlug DNS mit Ziel `archlinuxarm.org` fehl – Ursache ist der Sandbox-DNS
+(auch auf dem Host rc=2), nicht der Gast; das Prüfziel ist seitdem einstellbar.
+
+### T-26 Persistenz nach Neustart
+
+Neuer PRoot-Prozess mit neuer `LinuxEnvironment`: Marke des vorigen Laufs gelesen
+(`vorher: …`), `pacman -Q tree` → `tree 2.1.0-1`. Über mehrere Testläufe (Stunden,
+neue JVMs) blieben Installation, Pakete und Benutzer erhalten.
+
+### T-27 Entwicklungswerkzeuge (als Benutzer `aether`)
+
+`pacman -Syu --needed base-devel git python nodejs gcc rust openssh make` → exit 0.
+Ergebnis: `git 2.56.1`; `python 3.14.10` mit `ssl` (OpenSSL 3.5); `node v26.15.0 arm64`;
+C-Programm mit gcc kompiliert und ausgeführt; `rustc 1.100.1`, Rust-Programm kompiliert und
+ausgeführt; `OpenSSH_10.6p2`.
+
+### T-28 AUR-Build ohne sudo (`aether-aur-build`, ADR-021)
+
+`pfetch-git`: `fetch` (Benutzer, git clone von aur.archlinux.org) → `install-deps` (root)
+→ `build` (Benutzer, `makepkg` mit fakeroot) → `install` (root, `pacman -U`) → alle exit 0,
+`/usr/bin/pfetch` installiert. Dabei gefunden und behoben: `fetch` brach bei Paketen ohne
+Abhängigkeiten ab (`grep` + `pipefail`). Weitere Beobachtungen: `neofetch` scheitert
+korrekt an der PGP-Prüfung des Git-Tags, solange der Schlüssel nicht importiert ist (das
+Skript gibt jetzt den `gpg --recv-keys`-Hinweis aus); `pfetch` (Tarball von
+`github.com/…/archive/…`) bekam vom Sandbox-Proxy 403 – auch auf dem Host, kein Fehler der App.
+
+Vollständiger Bericht: [docs/e2e/2026-12-16-host-qemu.md](e2e/2026-12-16-host-qemu.md).
+
+### Nicht durchgeführt (mit Grund)
+
+| Test | Grund |
+|---|---|
+| Irgendein Lauf auf dem Alexa Tablet / unter Android 16 | Kein Gerät, kein ARM-Emulator (kein KVM) – O-16, O-21 |
+| `ProotInstrumentedTest` (PRoot unter Android mit `-r /`) | nur kompiliert; braucht Gerät (`connectedDebugAndroidTest`) |
+| ARM64-`libproot.so` ausführen | qemu-user unterstützt kein `ptrace` |
+| Terminal-UI, Foreground Service, Benachrichtigung | kein Gerät/Emulator; nur kompiliert und gelintet |
+| Release-APK (R8) mit Signaturprüfung | kein Gerät – O-23 |
+| Hintergrundbetrieb ≥ 1 h, Phantom-Prozess-Limit | kein Gerät – Gate G3/G4 |

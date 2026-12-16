@@ -26,6 +26,7 @@ class HomeViewModel(
     private val instances: InstanceRepository,
     private val runtime: LinuxRuntime,
     supervisor: ProcessSupervisor,
+    private val install: suspend (name: String, user: String?) -> Instance = { _, _ -> error("Installation nicht verfügbar") },
 ) : ViewModel() {
     private val availability = MutableStateFlow<RuntimeAvailability?>(null)
     private val loadError = MutableStateFlow<String?>(null)
@@ -43,6 +44,15 @@ class HomeViewModel(
         viewModelScope.launch {
             runCatching { instances.load() }.onFailure { loadError.value = it.message ?: it.toString() }
             availability.value = runtime.availability()
+        }
+    }
+
+    /** Legt eine Instanz an und startet Download, Prüfung, Entpacken und Einrichtung. */
+    fun createInstance(name: String, user: String?, onCreated: (Instance) -> Unit) {
+        viewModelScope.launch {
+            runCatching { install(name.trim().ifEmpty { "Arch Linux ARM" }, user?.trim()?.ifEmpty { null }) }
+                .onSuccess(onCreated)
+                .onFailure { loadError.value = it.message ?: it.toString() }
         }
     }
 }

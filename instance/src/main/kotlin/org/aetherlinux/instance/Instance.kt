@@ -13,6 +13,10 @@ data class Instance(
     val sourceId: String,
     val createdAtMillis: Long,
     val state: InstanceState = InstanceState.NOT_INSTALLED,
+    /** Standard-Linux-Benutzer für Terminal-Sitzungen (`null` = root). */
+    val defaultUser: String? = null,
+    /** Letzte Fehlermeldung (bei [InstanceState.BROKEN]). */
+    val lastError: String? = null,
 ) {
     init {
         require(ID_PATTERN.matches(id)) { "invalid instance id: $id" }

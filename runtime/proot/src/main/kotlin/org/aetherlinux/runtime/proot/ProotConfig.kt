@@ -15,7 +15,7 @@ data class Binding(val hostPath: String, val guestPath: String = hostPath) {
 }
 
 /**
- * Konfiguration eines PRoot-Aufrufs.
+ * Konfiguration eines PRoot-Aufrufs (Optionen des Termux-PRoot-Forks).
  *
  * [prootExecutable] und [loaderExecutable] müssen in `nativeLibraryDir`
  * liegen (W^X, docs/FEASIBILITY.md §3) – der Loader wird von PRoot per
@@ -26,14 +26,20 @@ data class ProotConfig(
     val loaderExecutable: File,
     val tmpDirectory: File,
     val bindings: List<Binding> = DEFAULT_BINDINGS,
-    /** `-0`: Gast sieht UID/GID 0 (nötig für pacman). */
-    val fakeRoot: Boolean = true,
-    /** `--link2symlink`: Hardlinks sind in App-Daten nicht erlaubt. */
+    /** `--link2symlink`: Hardlinks sind in App-Daten nicht erlaubt (SELinux). */
     val linkToSymlink: Boolean = true,
-    /** `--sysvipc`: SysV-IPC emulieren (vom App-seccomp-Filter evtl. blockiert). */
+    /** `--sysvipc`: SysV-IPC emulieren (vom App-seccomp-Filter blockiert). */
     val emulateSysVIpc: Boolean = true,
-    /** `--kill-on-exit`: alle Gast-Prozesse enden mit dem Sitzungsleiter. */
+    /** `--kill-on-exit`: alle Gast-Prozesse enden mit PRoot. */
     val killOnExit: Boolean = true,
+    /** `-L`: korrekte lstat-Größe für Symlinks (link2symlink-Artefakte). */
+    val fixSymlinkSize: Boolean = true,
+    /** `-p`: Bindungen an Ports < 1024 auf höhere Ports umlenken (Apps dürfen das nicht). */
+    val remapPrivilegedPorts: Boolean = true,
+    /** `--ashmem-memfd`: memfd_create über ashmem nachbilden (nur Android; Kernel ohne memfd). */
+    val emulateMemfdViaAshmem: Boolean = false,
+    /** Nur für Host-Tests: fremde Architektur über qemu-user ausführen (`-q`). */
+    val qemuExecutable: File? = null,
 ) {
     init {
         require(prootExecutable.isAbsolute && loaderExecutable.isAbsolute && tmpDirectory.isAbsolute) {

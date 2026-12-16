@@ -3,42 +3,66 @@ package org.aetherlinux.runtime.proot
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.aetherlinux.runtime.api.GuestCommand
+import org.aetherlinux.runtime.api.GuestUser
 import org.aetherlinux.runtime.api.RuntimeAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ProotCommandBuilderTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val config = ProotConfig(
         prootExecutable = File("/data/app/x/lib/arm64/libproot.so"),
         loaderExecutable = File("/data/app/x/lib/arm64/libproot-loader.so"),
         tmpDirectory = File("/data/data/org.aetherlinux/cache/proot-tmp"),
     )
+    private val rootfs = File("/data/data/org.aetherlinux/files/instances/arch/rootfs")
 
     @Test
-    fun buildsExpectedCommandLine() {
+    fun buildsExpectedCommandLineForRoot() {
         val spec = ProotCommandBuilder.build(
-            config,
-            File("/data/data/org.aetherlinux/files/instances/arch/rootfs"),
+            config, rootfs,
             GuestCommand(listOf("/usr/bin/uname", "-m"), environment = mapOf("LANG" to "de_DE.UTF-8")),
         )
         assertEquals(config.prootExecutable, spec.executable)
         assertEquals(
             listOf(
                 "--rootfs=/data/data/org.aetherlinux/files/instances/arch/rootfs",
-                "--root-id", "--link2symlink", "--sysvipc", "--kill-on-exit",
+                "--root-id", "--link2symlink", "--sysvipc", "-L", "-p", "--kill-on-exit",
                 "--bind=/dev", "--bind=/proc", "--bind=/sys",
                 "--cwd=/root",
                 "/usr/bin/env", "-i",
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin",
-                "HOME=/root", "TERM=xterm-256color", "LANG=de_DE.UTF-8", "TMPDIR=/tmp",
+                "TERM=xterm-256color", "LANG=de_DE.UTF-8", "TMPDIR=/tmp",
+                "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
                 "/usr/bin/uname", "-m",
             ),
             spec.arguments,
         )
         assertEquals(config.loaderExecutable.path, spec.environment["PROOT_LOADER"])
         assertFalse("Android-Umgebung darf nicht vererbt werden", spec.inheritEnvironment)
+    }
+
+    @Test
+    fun normalUserUsesChangeIdAndHome() {
+        val alice = GuestUser("alice", 1000, 1000, "/home/alice")
+        val args = ProotCommandBuilder.build(config, rootfs, GuestCommand.loginShell(alice)).arguments
+        assertTrue("--change-id=1000:1000" in args)
+        assertFalse("--root-id" in args)
+        assertTrue("--cwd=/home/alice" in args)
+        assertTrue("HOME=/home/alice" in args)
+        assertEquals(listOf("/bin/bash", "--login"), args.takeLast(2))
+    }
+
+    @Test
+    fun qemuOnlyWhenConfigured() {
+        val args = ProotCommandBuilder.build(config.copy(qemuExecutable = File("/usr/bin/qemu-aarch64-static")), rootfs, GuestCommand(listOf("/bin/true"))).arguments
+        assertTrue("--qemu=/usr/bin/qemu-aarch64-static" in args)
+        assertFalse(ProotCommandBuilder.build(config, rootfs, GuestCommand(listOf("/bin/true"))).arguments.any { it.startsWith("--qemu") })
     }
 
     @Test
@@ -56,9 +80,25 @@ class ProotCommandBuilderTest {
         Binding("relative")
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidUserName() {
+        GuestUser("Bad Name", 1000, 1000, "/home/x")
+    }
+
     @Test
     fun reportsUnavailableWhenNotPackaged() = runBlocking {
         val availability = ProotRuntime(config).availability()
         assertTrue(availability is RuntimeAvailability.Unavailable)
+    }
+
+    @Test
+    fun procFallbacksOnlyForUnreadableFiles() {
+        val state = tmp.newFolder("state")
+        val bindings = GuestBindings(state) { it != "/proc/stat" }
+            .prepare(GuestBindings.HostFacts(cpuCount = 8, uptimeSeconds = 100, kernelRelease = "6.6.0"))
+        val stat = bindings.single { it.guestPath == "/proc/stat" }
+        assertTrue(File(stat.hostPath).readText().lines().count { it.startsWith("cpu") } == 9)
+        assertFalse(bindings.any { it.guestPath == "/proc/loadavg" })
+        assertTrue(bindings.any { it.guestPath == "/dev/shm" && File(it.hostPath).isDirectory })
     }
 }
