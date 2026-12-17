@@ -361,3 +361,111 @@ Systemeinstellungen, kded6, Breeze) in einer X11-Sitzung mit Openbox/tint2. **KD
 nicht kompatibel (braucht PackageKit mit systemd-/polkit-Diensten bzw. Flatpak mit Namespaces) und
 wird nicht installiert; Pakete installiert man mit pacman. Hardwarebeschleunigung: keine (kein
 `/dev/dri`); virgl/Venus wären eine spätere Option.
+
+## ADR-033 – Distributionen: Registry mit Unterstützungsstand, Arch Linux ARM bleibt primär
+**Status:** angenommen (Instanzverwaltung)
+`Distribution` (Modul `:rootfs`) beschreibt jede Distribution mit Id, Anzeigename,
+Paketverwaltung (`PACMAN`/`APT`/`DNF`/`APK`, je mit nicht-interaktivem Installationsbefehl und
+strenger Paketnamenprüfung), den `ID`/`ID_LIKE`-Werten aus `/etc/os-release` und einem
+`SupportLevel`. **Nur Arch Linux ARM ist `SUPPORTED`** und hat eine `RootfsSource` mit
+Signaturkette (ADR-018). Debian, Ubuntu, Fedora und Alpine Linux sind `PLANNED`: Erkennung und
+Paketverwaltung sind vorbereitet, die vorgesehene RootFS-Quelle ist notiert (Debian: offizielles
+Container-Image; Ubuntu: „Ubuntu Base“ mit SHA256SUMS + GPG; Fedora: Container-Base-Image mit
+CHECKSUM + GPG; Alpine: „minirootfs“ mit `.asc`). Die App zeigt sie im Dialog „Neue Instanz“
+deaktiviert an; `LinuxManager.createAndInstall` und `install` lehnen nicht installierbare
+Distributionen ab. Eine Distribution wird erst `SUPPORTED`, wenn Quelle, Prüfkette und eine
+eigene Ersteinrichtung (Gegenstück zu `ArchBootstrap`/`ArchConfigurator`) implementiert und getestet sind.
+
+Die **installierte** Distribution und Architektur liest die App vom Host aus, ohne Gastprozess:
+`/etc/os-release` (Symlinks werden wie im Gast aufgelöst, absolute Ziele relativ zum RootFS,
+`GuestFiles.resolveFollowingLinks`) und `e_machine` aus dem ELF-Kopf von `/bin/sh`
+(`ElfArchitecture`). So funktioniert die Anzeige auch bei gestoppter oder gesperrter Instanz und
+für importierte Sicherungen fremder Distributionen.
+
+## ADR-034 – Instanz-Lebenszyklus ohne Init-System; Prozesse über `/proc` zuordnen
+**Status:** angenommen (Instanzverwaltung)
+Unter PRoot gibt es kein Init-System (kein systemd, ADR-020). „Instanz starten“ bedeutet deshalb
+ehrlich: Konfiguration anwenden (`/etc/resolv.conf`, `/etc/hostname`, `127.0.1.1` in `/etc/hosts`,
+Umgebung), einen Probelauf (`true`) unter PRoot und – falls konfiguriert – ein **Autostart-Skript**
+als überwachten Prozess ausführen (Ausgabe sichtbar). Ohne Autostart laufen nach dem Start keine
+Prozesse, bis ein Terminal oder der Desktop geöffnet wird; die App zeigt „läuft“, solange die
+Instanz gestartet ist oder Prozesse hat. Der Kernel-Hostname (`uname -n`) bleibt der von Android.
+
+**Zuordnung von Prozessen** (`InstanceProcesses`, `:runtime:process`): ein Prozess gehört zur
+Instanz, wenn er ein PRoot-Prozess mit `--rootfs=<RootFS>` ist, von einem solchen abstammt, oder
+wenn sein Arbeitsverzeichnis bzw. eine eingeblendete Datei (`/proc/<pid>/maps`) im RootFS liegt.
+Letzteres erfasst Daemons, die sich per `setsid`/Doppel-`fork` lösen und unter `init` hängen.
+Android zeigt Apps in `/proc` nur Prozesse der eigenen UID, fremde Prozesse werden nie berührt.
+Speicher: `Pss` aus `/proc/<pid>/smaps_rollup` (geteilte Seiten anteilig), sonst `VmRSS`.
+
+**Stoppen** in fester Reihenfolge: Desktop-Sitzung (sauberes Abmelden, ADR-030), Autostart,
+Terminal-Sitzungen (SIGHUP/SIGKILL), dann SIGTERM an alle übrigen Gastprogramme, 5 s Frist,
+SIGKILL an Verbliebene und zuletzt an die PRoot-Tracer. Vor jedem Signal wird die Startzeit
+(`stat` Feld 22) verglichen, damit eine wiederverwendete PID nicht getroffen wird. Signale
+sendet `android.os.Process.sendSignal` (eigene UID). Neustart = Stoppen + Starten; scheitert das
+Stoppen, wird nicht neu gestartet.
+
+**Konfiguration** (`InstanceConfig`, Teil der Instanz-Metadaten, rückwärtskompatibel): Hostname,
+`LANG`, `TZ`, eigene DNS-Server (sonst die des Android-Netzwerks), Umgebungsvariablen (validiert;
+von der Laufzeit verwaltete wie `PATH`, `HOME`, `LD_PRELOAD`, `PROOT_*` sind gesperrt),
+Autostart-Skript und -Benutzer. Wirksam ab dem nächsten Prozessstart.
+
+Alle zerstörenden Aktionen (Stoppen mit laufenden Programmen, Neustart, Terminal beenden,
+Desktop stoppen, Wiederherstellen, Sicherung löschen, Instanz löschen, Sichern bei laufender
+Instanz) verlangen eine Bestätigung in der App, die nennt, was beendet bzw. gelöscht wird.
+
+## ADR-035 – Sicherungsformat: tar (POSIX/pax) + gzip mit Manifest und SHA-256-Prüfeintrag
+**Status:** angenommen (Instanzverwaltung)
+**Format** (`.aether-backup.tar.gz`, Modul `:backup`): ein gzip-Strom (Stufe 3) mit POSIX-Tar
+(pax-Erweiterungen für lange und Nicht-ASCII-Namen und große Dateien). Erster Eintrag
+`aether-backup/manifest.json` (Format, Version, Zeitpunkt, App-Version, Instanz-Metadaten inkl.
+Konfiguration, erkannte Distribution/Architektur, Anzahl der Einträge und Inhaltsbytes für
+Fortschritt und Platzbedarf), dann `rootfs/…` in deterministischer Reihenfolge (Verzeichnis vor
+Inhalt, Namen sortiert), zuletzt `aether-backup/integrity.json`: SHA-256 über das Manifest und eine
+kanonische Darstellung jedes Eintrags (Typ, Pfad, Rechte inkl. Sonderbits, mtime in Sekunden,
+Größe, Symlink-Ziel, Inhalt). zstd wurde verworfen: keine reine Java-Implementierung in den
+Abhängigkeiten, eine native Bibliothek wäre zusätzlicher Wartungs- und Prüfaufwand.
+
+**Metadaten:** Rechte (inkl. setuid/setgid/sticky, soweit lesbar), Änderungszeiten und
+Symlinks (absolut, relativ, hängend) werden exakt gesichert. Eigentümer werden als 0/0
+gespeichert: auf Android gehören alle Dateien der App-UID; Eigentümer im Gast emuliert PRoot pro
+Sitzung (`--root-id`/`--change-id`), sie stehen nicht im Dateisystem. PRoot-eigene Metadaten
+(`.l2s.*` für Hardlinks unter `--link2symlink`, `.proot-meta-file.*`) sind gewöhnliche Dateien
+und Symlinks und werden mitgesichert. Hardlinks gibt es im App-Datenverzeichnis nicht (SELinux).
+Sockets und FIFOs werden übersprungen und gezählt; erweiterte Attribute werden nicht gesichert
+(PRoot nutzt keine). Für den Eigentümer unlesbare Dateien/Verzeichnisse (`0000`) werden
+vorübergehend lesbar gemacht und danach zurückgesetzt.
+
+**Wiederherstellen:** in ein neues Staging-Verzeichnis `rootfs.restore`, mit den Regeln der
+Installation (ADR-019: kein Pfad außerhalb, keine Symlink-Elternverzeichnisse, keine
+Gerätedateien, doppelte Einträge = Fehler). Relative Symlinks, die das RootFS verlassen würden,
+werden verworfen und gemeldet; setuid/setgid/sticky können auf dem Android-Dateisystem nicht
+gesetzt werden und werden gezählt. Verzeichnisrechte werden zuletzt gesetzt. Der Prüfeintrag ist
+Pflicht, danach darf nichts folgen, der gzip-Trailer (CRC32, Länge) wird gelesen. Erst wenn
+Prüfsumme, Eintragszahl und Datenmenge mit Manifest und Prüfeintrag übereinstimmen, tauscht
+`RootfsSwap` atomar: `rootfs → rootfs.old`, `rootfs.restore → rootfs`, `rootfs.old` löschen. Jeder
+Fehler und jeder Abbruch löscht das Staging; das bisherige RootFS bleibt unverändert. Ein Absturz
+zwischen den Umbenennungen wird beim nächsten App-Start erkannt und zurückgerollt. Vorher wird
+der freie Speicher geprüft (Inhalt + 4 KiB je Eintrag + 64 MiB).
+
+**Vorgänge** (`InstanceManager`): *Sicherung erstellen* (intern unter `files/backups/<id>/`, als
+`.partial` geschrieben, `fsync`, vollständig zurückgelesen und geprüft, dann umbenannt),
+*Exportieren* (neue Sicherung direkt in eine per Storage Access Framework gewählte Datei, danach
+Prüfung durch erneutes Lesen; bei Fehler wird das Dokument gelöscht), *Sicherung exportieren*
+(Kopie einer internen Sicherung + Prüfung), *Prüfen*, *Wiederherstellen* (intern oder SAF-Datei;
+ersetzt das RootFS und übernimmt Konfiguration und Standardbenutzer aus der Sicherung),
+*Importieren* (SAF-Datei als **neue** Instanz; bei Fehler wird sie wieder entfernt). Vor Sicherung
+und Wiederherstellung wird die Instanz gestoppt (ADR-034) und für Prozessstarts gesperrt
+(`LinuxManager.lock`, geprüft in `LinuxEnvironment.launchSpec`). Fortschritt (Bytes und Einträge),
+Abbruch und verständliche Fehlermeldungen (Speicher voll, kein Zugriff, beschädigt, neuere
+Formatversion) zeigt die App; ein Foreground Service hält den Vorgang am Leben.
+
+**Korrektur an ADR-019 (Entpackregeln):** Nur `/` trennt Pfadteile; `\` ist unter Linux ein
+gewöhnliches Namenszeichen. Die frühere Umwandlung `\` → `/` hat bei der Installation drei
+systemd-Units mit `\x2d` im Namen falsch entpackt (O-47) und wurde durch den Host-E2E-Test der
+Sicherung gefunden (Prüfsumme wich ab, TESTLOG T-35).
+
+**Grenze:** Die Prüfsumme liegt im Archiv selbst. Sie erkennt Beschädigung, Kürzung und
+versehentliche Änderungen, aber keine absichtliche Manipulation (wer das Archiv ändert, kann die
+Prüfsumme neu berechnen). Eine importierte Sicherung ist deshalb so vertrauenswürdig wie ihre
+Herkunft; die Sicherheitsregeln beim Entpacken gelten unabhängig davon.

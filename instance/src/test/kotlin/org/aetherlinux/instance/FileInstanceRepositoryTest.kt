@@ -69,4 +69,31 @@ class FileInstanceRepositoryTest {
     fun rejectsPathLikeIds() {
         Instance("../x", "x", "src", 0)
     }
+
+    @Test
+    fun renameAndConfigArePersistedAndOldStoresStillLoad() = runTest(testDispatcher) {
+        val repo = repo()
+        val a = repo.create("Alt", "src", InstanceConfig(hostname = "box", dnsServers = listOf("9.9.9.9")))
+        repo.rename(a.id, "  Neu  ")
+        val reloaded = repo()
+        reloaded.load()
+        val loaded = reloaded.instances.value.single()
+        assertEquals("Neu", loaded.name)
+        assertEquals(a.id, loaded.id)
+        assertEquals("box", loaded.config.hostname)
+        assertEquals(listOf("9.9.9.9"), loaded.config.dnsServers)
+
+        // Speicherstand aus Phase 3 (ohne config) bleibt lesbar
+        file.writeText("""{"version":1,"instances":[{"id":"x","name":"X","sourceId":"s","createdAtMillis":1}]}""")
+        val legacy = repo()
+        legacy.load()
+        assertEquals(InstanceConfig(), legacy.instances.value.single().config)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun renameRejectsBlankNames() = runTest(testDispatcher) {
+        val repo = repo()
+        val a = repo.create("Test", "src")
+        repo.rename(a.id, "   ")
+    }
 }

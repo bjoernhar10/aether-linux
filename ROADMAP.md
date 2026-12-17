@@ -69,12 +69,21 @@ ein kleines Paket; Sitzung überlebt 1 h im Hintergrund (Foreground Service).
 Eingabe ohne spürbare Verzögerung, keine Bildschirmtastatur bei angeschlossener Tastatur,
 Sitzungen überleben App-Wechsel und Bildschirmdrehung.
 
-## Phase 4 – Sitzungs- und Prozessmanagement
+## Phase 4 – Sitzungs-, Prozess- und Instanzverwaltung 🔶 (Instanzverwaltung fertig, auf Host geprüft; Gate G4 offen)
 
 - [x] Foreground Service, Benachrichtigung, sauberes Beenden (in Phase 2 vorgezogen)
 - [x] Prozesszählung über `/proc` (in Phase 2 vorgezogen); Warnung bei Annäherung ans Limit offen
-- Speicher: Backup/Restore des RootFS, Reparatur, Löschen
-- Dateifreigabe über Storage Access Framework
+- [x] Instanzen anlegen, umbenennen, starten, stoppen, neu starten, löschen (ADR-034)
+- [x] Prozesse je Instanz finden (auch gelöste Daemons), Speicher (PSS) anzeigen, kontrolliert beenden
+- [x] Laufende Sitzungen je Instanz (Terminals, Desktop, Autostart); Terminal und KDE Plasma aus der Instanz starten/stoppen
+- [x] Distribution und Architektur aus dem RootFS; Speicherbelegung; Instanzkonfiguration (Hostname, Locale, Zeitzone, DNS, Umgebung, Autostart)
+- [x] Sicherung erstellen, prüfen, exportieren, importieren, wiederherstellen (Storage Access Framework),
+      Fortschritt, Integritätsprüfung (SHA-256), Rücksicherung bei Fehlern (ADR-035)
+- [x] Weitere Distributionen vorbereitet (Debian, Ubuntu, Fedora, Alpine – noch nicht installierbar, ADR-033)
+- [ ] Auf dem Gerät: Signale an PRoot-Prozesse, SAF-Anbieter (Downloads, USB, Cloud), Dauer großer Sicherungen (O-41, O-42)
+- [ ] Reparatur einer Instanz (z. B. `pacman -Dk`/Keyring neu), Paket-Cache leeren (O-24)
+- [ ] Dateifreigabe (SAF-Verzeichnisse als Bind-Mounts in den Gast)
+- [ ] Debian/Ubuntu/Fedora/Alpine installierbar machen (Quelle, Prüfkette, Ersteinrichtung)
 
 **Gate G4:** 50+ Linux-Prozesse laufen 1 h stabil (mit deaktivierter
 Kindprozess-Beschränkung); ohne Deaktivierung erscheint eine verständliche Warnung.

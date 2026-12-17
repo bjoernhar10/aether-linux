@@ -6,7 +6,7 @@ Aether Linux ist eine eigenständige Open-Source-Android-App (GPLv3) und soll ei
 Alternative zu UserLAnd und Termux werden. Ziel ist ein vollwertiger
 Arch-Linux-ARM-Desktop (KDE Plasma) auf Tablets mit physischer Tastatur und Maus.
 
-> **Projektstatus: Phase 2 – Linux-Runtime (Terminal, noch kein Desktop).**
+> **Projektstatus: Linux-Runtime, Terminal, Desktop (KDE-Anwendungen) und Instanzverwaltung mit Sicherungen – auf einem Linux-Host geprüft, nicht auf dem Gerät.**
 > Die App installiert das offizielle Arch-Linux-ARM-RootFS (HTTPS, OpenPGP-geprüft),
 > richtet pacman ein und öffnet Bash-Terminals unter PRoot – als root oder als
 > Linux-Benutzer. PRoot und talloc werden aus Quelltext mit dem NDK gebaut.
@@ -42,7 +42,7 @@ deshalb PRoot und dessen ELF-Loader als `lib*.so` in der APK aus. PRoot fängt j
 die unveränderten Arch-Binaries, ohne dass Android einen direkten `execve()` auf
 eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
-## Was funktioniert (Phase 2, 3 und Desktop)
+## Was funktioniert (Phase 2, 3, Desktop und Instanzverwaltung)
 
 - Instanz anlegen: Download (Fortschritt, Fortsetzung, Spiegel-Ausweichen), Signaturprüfung,
   sicheres Entpacken, Konfiguration, Ersteinrichtung (Keyring, `pacman -Syu`, Benutzer)
@@ -61,6 +61,28 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
   Paketinstallation, Persistenz, Benutzer – Ergebnis teilbar
 - „Entwicklerwerkzeuge installieren“ (base-devel, git, python, nodejs, gcc, rust, openssh …)
 - AUR vorbereitet: `aether-aur-build fetch|install-deps|build|install` (ohne sudo, ADR-021)
+
+### Instanzverwaltung und Sicherungen
+
+- Mehrere Linux-Instanzen, jede mit eigenem RootFS, eigener Konfiguration und eigenen Prozessen:
+  anlegen, umbenennen, starten, stoppen, neu starten, löschen (mit Bestätigung)
+- Status je Instanz (gestoppt/läuft/…), laufende Terminals, Desktop und Autostart,
+  Prozessliste mit Speicherverbrauch (PSS), installierte Distribution und Architektur
+  (aus `/etc/os-release` und dem ELF-Kopf gelesen), Speicherbelegung
+- Konfiguration: Hostname, Locale, Zeitzone, eigene DNS-Server, Umgebungsvariablen,
+  Autostart-Skript. „Starten“ heißt: Konfiguration anwenden und Autostart ausführen –
+  **es gibt kein Init-System**, Dienste laufen nur, wenn man sie startet (ADR-034)
+- Stoppen beendet Desktop, Autostart und Terminals der Instanz und danach alle übrigen
+  Prozesse ihres RootFS (SIGTERM, 5 s, SIGKILL) – auch gelöste Daemons
+- Terminal und KDE-Desktop direkt aus der Instanz öffnen bzw. stoppen
+- Sicherungen (`.aether-backup.tar.gz`): erstellen, prüfen, exportieren, importieren
+  (als neue Instanz), wiederherstellen – über das Storage Access Framework, mit Fortschritt,
+  SHA-256-Integritätsprüfung, Dateirechten, Symlinks und Zeitstempeln. Laufende Prozesse
+  werden vorher kontrolliert beendet; eine Wiederherstellung ersetzt das RootFS erst nach
+  erfolgreicher Prüfung, bei Fehlern bleibt der alte Stand erhalten (ADR-035)
+- Distributionen: Arch Linux ARM ist installierbar. Debian, Ubuntu, Fedora und Alpine Linux
+  sind in der Architektur vorbereitet (Erkennung, Paketverwaltung), aber **noch nicht
+  installierbar** (ADR-033)
 
 ### Desktop (KDE-Anwendungen)
 
@@ -136,8 +158,8 @@ Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
 ├── engine/desktop/         Desktop-Engine (Schnittstellen, Auflösung/Skalierung)
 ├── rootfs/                 RootFS: Download, Signaturprüfung, Extraktion, Konfiguration, AUR
 ├── storage/                Speicherverwaltung (Pfade, freier Speicher)
-├── instance/               Instanzverwaltung (Metadaten, atomare Persistenz)
-├── backup/                 Backup-Verwaltung (Manifest, Benennung)
+├── instance/               Instanz-Metadaten und -Konfiguration (atomare Persistenz)
+├── backup/                 Sicherungsformat: Schreiben, Prüfen, Wiederherstellen, Austausch
 ├── compat/                 Gerätekompatibilität (Fakten sammeln, bewerten)
 ├── build-logic/            Gradle-Convention-Plugins
 ├── gradle/libs.versions.toml  zentrale Versionen

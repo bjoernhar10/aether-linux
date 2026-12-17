@@ -77,6 +77,16 @@ class RootfsExtractorTest {
     }
 
     @Test
+    fun `backslash in names is kept, not turned into directories`() = runTest {
+        // Arch-Tarball: usr/lib/systemd/system/system-systemd\x2dcryptsetup.slice
+        val name = "usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice"
+        val stats = RootfsExtractor().extract(archive(E.Dir("usr/lib/systemd/system"), E.Reg(name, "unit")), out)
+        assertEquals(emptyList<String>(), stats.rejected)
+        assertEquals("unit", File(out, name).readText())
+        assertFalse(File(out, "usr/lib/systemd/system/system-systemd").exists())
+    }
+
+    @Test
     fun `path traversal is rejected`() = runTest {
         val stats = RootfsExtractor().extract(archive(E.Reg("../escape", "x"), E.Reg("./ok", "y")), out)
         assertFalse(File(tmp.root, "escape").exists())

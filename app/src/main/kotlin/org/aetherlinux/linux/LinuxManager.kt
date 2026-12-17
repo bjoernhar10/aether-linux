@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.aetherlinux.instance.Instance
+import org.aetherlinux.instance.InstanceConfig
 import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.instance.InstanceState
+import org.aetherlinux.rootfs.Distribution
+import org.aetherlinux.rootfs.Distributions
 import org.aetherlinux.rootfs.RootfsInstallState
 import org.aetherlinux.rootfs.RootfsInstaller
 import org.aetherlinux.rootfs.RootfsLayout
@@ -52,18 +55,35 @@ class LinuxManager(
     private val source: RootfsSource = RootfsSource.ARCH_LINUX_ARM_AARCH64,
 ) {
     private val _progress = MutableStateFlow<Map<String, SetupProgress>>(emptyMap())
+    private val locks = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     val progress: StateFlow<Map<String, SetupProgress>> = _progress.asStateFlow()
     private val jobs = HashMap<String, Job>()
 
     fun layout(id: String) = RootfsLayout(paths.rootfsDir(id))
 
-    fun environment(id: String): LinuxEnvironment = LinuxEnvironment(
-        rootfs = paths.rootfsDir(id).absoluteFile,
-        stateDirectory = File(paths.instanceDir(id), "state"),
-        runtime = runtime,
-        runner = runner,
-        host = host,
-    )
+    /**
+     * Ausführungsumgebung mit der Konfiguration der Instanz (Umgebung,
+     * Hostname, DNS). Prozessstarts scheitern, solange die Instanz gesperrt ist.
+     */
+    fun environment(id: String): LinuxEnvironment {
+        val config = instances.instances.value.firstOrNull { it.id == id }?.config?.takeIf { it.isValid } ?: InstanceConfig()
+        return LinuxEnvironment(
+            rootfs = paths.rootfsDir(id).absoluteFile,
+            stateDirectory = File(paths.instanceDir(id), "state"),
+            runtime = runtime,
+            runner = runner,
+            host = host,
+            extraEnvironment = config.guestEnvironment(),
+            hostname = config.hostname,
+            nameserverOverride = config.dnsServers,
+            launchGuard = { check(id !in locks) { "Instanz ist gesperrt: Sicherung oder Wiederherstellung läuft" } },
+        )
+    }
+
+    /** Sperrt Prozessstarts einer Instanz (Sicherung, Wiederherstellung, Löschen). */
+    fun lock(id: String) { locks.add(id) }
+    fun unlock(id: String) { locks.remove(id) }
+    fun isLocked(id: String): Boolean = id in locks
 
     fun users(id: String): List<GuestUser> =
         runCatching { GuestUsers.list(environment(id).files) }.getOrDefault(emptyList())
@@ -72,18 +92,27 @@ class LinuxManager(
         instance.defaultUser?.let { name -> runCatching { GuestUsers.find(environment(instance.id).files, name) }.getOrNull() }
             ?: GuestUser.ROOT
 
-    /** Legt eine Instanz an und startet Download, Prüfung, Entpacken und Einrichtung. */
-    suspend fun createAndInstall(name: String, userName: String?): Instance {
+    /**
+     * Legt eine Instanz an und startet Download, Prüfung, Entpacken und
+     * Einrichtung. Nur installierbare Distributionen (derzeit Arch Linux ARM).
+     */
+    suspend fun createAndInstall(name: String, userName: String?, distribution: Distribution = Distributions.ARCH_LINUX_ARM): Instance {
+        require(distribution.installable && distribution.source == source) { "${distribution.displayName} ist noch nicht installierbar" }
         val instance = instances.create(name, source.id)
         instances.update(instance.id) { it.copy(defaultUser = userName?.takeIf(GuestUsers::isValidName)) }
         install(instance.id)
         return instance
     }
 
-    fun isBusy(id: String) = jobs[id]?.isActive == true
+    fun isBusy(id: String) = jobs[id]?.isActive == true || isLocked(id)
 
     fun install(id: String) {
         if (isBusy(id)) return
+        val instance = instances.instances.value.firstOrNull { it.id == id } ?: return
+        if (instance.sourceId != source.id) {
+            scope.launch { fail(id, "Installationsquelle ${instance.sourceId} wird nicht unterstützt") }
+            return
+        }
         jobs[id] = scope.launch {
             foreground.acquire("setup-$id")
             try {

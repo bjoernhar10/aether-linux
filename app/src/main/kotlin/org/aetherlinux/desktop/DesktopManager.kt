@@ -88,6 +88,7 @@ class DesktopManager(
         PackageProfiles.installScript(PackageProfiles.DESKTOP.packages + if (audio) PackageProfiles.DESKTOP_AUDIO.packages else emptyList())
 
     fun start(instanceId: String, user: GuestUser, mode: DisplayMode, options: DesktopOptions) {
+        if (linux.isLocked(instanceId)) return
         scope.launch {
             lock.withLock {
                 val current = _active.value
@@ -105,6 +106,11 @@ class DesktopManager(
 
     fun stop() {
         scope.launch { lock.withLock { _active.value?.session?.stop() } }
+    }
+
+    /** Beendet die Sitzung und wartet, bis ihre Prozesse beendet sind (Instanz stoppen, Sicherung). */
+    suspend fun stopNow() {
+        lock.withLock { _active.value?.session?.stop() }
     }
 
     fun restart(mode: DisplayMode) {

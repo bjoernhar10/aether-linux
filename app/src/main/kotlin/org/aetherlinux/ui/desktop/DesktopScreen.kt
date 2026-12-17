@@ -72,6 +72,9 @@ fun DesktopScreen(
     fullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** Aus der Instanzansicht: diese Instanz wählen und KDE Plasma starten, sobald die Paketprüfung erfolgreich ist. */
+    launchRequest: String? = null,
+    onLaunchHandled: () -> Unit = {},
 ) {
     val state by manager.state.collectAsStateWithLifecycle()
     val active by manager.active.collectAsStateWithLifecycle()
@@ -92,6 +95,11 @@ fun DesktopScreen(
 
         val running = state as? DesktopState.Running
         val session = active
+        // Eine Startanforderung erledigt sich, wenn bereits ein Desktop läuft (es gibt höchstens eine Sitzung)
+        // oder die Instanz nicht einsatzbereit ist.
+        LaunchedEffect(launchRequest, running != null, ready.size) {
+            if (launchRequest != null && (running != null || ready.none { it.id == launchRequest })) onLaunchHandled()
+        }
         if (running != null && session != null) {
             ViewerPane(manager, session, settings, settingsStore, fullscreen, onFullscreenChange, modeFor) { modeFor(widthPx, heightPx) }
         } else {
@@ -104,6 +112,8 @@ fun DesktopScreen(
                 settingsStore = settingsStore,
                 manager = manager,
                 onInstall = onInstall,
+                launchRequest = launchRequest,
+                onLaunchHandled = onLaunchHandled,
                 onStart = { instance ->
                     val s = settingsStore.settings.value
                     manager.start(
@@ -206,9 +216,12 @@ private fun ControlPane(
     manager: DesktopManager,
     onInstall: (String, String) -> Unit,
     onStart: (Instance) -> Unit,
+    launchRequest: String?,
+    onLaunchHandled: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(launchRequest) }
+    LaunchedEffect(launchRequest) { if (launchRequest != null) selected = launchRequest }
     val instance = instances.firstOrNull { it.id == (selected ?: activeInstance) } ?: instances.firstOrNull()
     var check by remember(instance?.id) { mutableStateOf<DesktopCheck?>(null) }
     var checking by remember(instance?.id) { mutableStateOf(false) }
@@ -222,8 +235,13 @@ private fun ControlPane(
             try {
                 check = manager.check(target.id)
                 if (check == null) checkError = "Prüfung lieferte kein Ergebnis"
+                if (launchRequest == target.id) {
+                    onLaunchHandled()
+                    if (check?.installed == true && (state == DesktopState.Stopped || state is DesktopState.Failed)) onStart(target)
+                }
             } catch (e: Exception) {
                 checkError = e.message ?: e.javaClass.simpleName
+                if (launchRequest == target.id) onLaunchHandled()
             } finally {
                 checking = false
             }

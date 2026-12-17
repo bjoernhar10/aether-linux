@@ -5,22 +5,26 @@
 # Selbsttest aus. Auf x86_64 laufen die aarch64-Gastprogramme über
 # qemu-aarch64-static (PRoot --qemu). Das ersetzt KEINEN Test auf dem Gerät.
 #
-# Aufruf: tools/runtime-e2e/run-host-e2e.sh <arbeitsverzeichnis> [--devtools] [--terminal] [--desktop]
+# Aufruf: tools/runtime-e2e/run-host-e2e.sh <arbeitsverzeichnis> [--devtools] [--terminal] [--desktop] [--instance]
 #   --terminal: zusätzlich Terminal-E2E (echtes PTY + Termux-Emulator mit bash,
 #               zsh, fish, htop, tmux, Neovim im Gast; engine/terminal)
 #   --desktop:  zusätzlich Desktop-E2E (TigerVNC-Sitzung mit Openbox + KDE-
 #               Anwendungen, bedient über den eigenen VNC-Client; engine/desktop)
+#   --instance: zusätzlich Instanz-E2E (Prozesse beenden, Sicherung schreiben,
+#               prüfen, wiederherstellen, Bäume vergleichen; runtime/linux)
 set -euo pipefail
 
 WORK=${1:?Arbeitsverzeichnis angeben (ca. 6 GB frei)}
 DEVTOOLS=false
 TERMINAL=false
 DESKTOP=false
+INSTANCE=false
 for arg in "${@:2}"; do
   case $arg in
     --devtools) DEVTOOLS=true ;;
     --terminal) TERMINAL=true ;;
     --desktop) DESKTOP=true ;;
+    --instance) INSTANCE=true ;;
     *) echo "unbekannte Option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -54,4 +58,8 @@ fi
 if $DESKTOP; then
   "$ROOT/gradlew" -p "$ROOT" :engine:desktop:test --tests '*DesktopEndToEndTest*' --rerun "${args[@]}"
   echo "Desktop-Bericht: $WORK/e2e/desktop-report.md (Bildschirmfotos: $WORK/e2e/desktop-*.png)"
+fi
+if $INSTANCE; then
+  "$ROOT/gradlew" -p "$ROOT" :runtime:linux:test --tests '*InstanceBackupEndToEndTest*' --rerun "${args[@]}"
+  echo "Instanz-Bericht: $WORK/e2e/instance-report.md"
 fi

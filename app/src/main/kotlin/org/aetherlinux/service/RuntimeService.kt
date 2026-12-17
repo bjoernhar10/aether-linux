@@ -37,6 +37,7 @@ class RuntimeService : Service() {
         if (intent?.action == ACTION_STOP_ALL) {
             (application as AetherApplication).container.sessionManager.terminateAll()
             (application as AetherApplication).container.desktopManager.stop()
+            (application as AetherApplication).container.instanceManager.stopAllAutostarts()
         }
         if (!tracker.isActive()) {
             stopSelf()
@@ -115,6 +116,8 @@ class ForegroundTracker(private val context: Context) : ForegroundRequests {
             if (keys.contains("desktop")) add(context.getString(R.string.notification_desktop))
             if (setup) add(context.getString(R.string.notification_setup))
             if (keys.any { it.startsWith("selftest-") }) add(context.getString(R.string.notification_selftest))
+            if (keys.any { it.startsWith("backup-") }) add(context.getString(R.string.notification_backup))
+            if (keys.any { it.startsWith("autostart-") }) add(context.getString(R.string.notification_autostart))
         }.joinToString(" · ")
     }
 

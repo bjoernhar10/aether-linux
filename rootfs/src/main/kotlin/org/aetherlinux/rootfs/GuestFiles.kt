@@ -28,6 +28,44 @@ class GuestFiles(rootDirectory: File) {
         return path
     }
 
+    /**
+     * Löst [guestPath] wie der Gast auf: Symlinks werden verfolgt, absolute
+     * Ziele beziehen sich auf das RootFS, `..` endet an dessen Wurzel (wie
+     * chroot). Das Ergebnis liegt immer innerhalb von [root]; `null` bei
+     * Symlink-Schleifen.
+     */
+    fun resolveFollowingLinks(guestPath: String, maxLinks: Int = 40): Path? {
+        val pending = ArrayDeque(components(guestPath))
+        val resolved = ArrayList<String>()
+        var links = 0
+        while (pending.isNotEmpty()) {
+            when (val part = pending.removeFirst()) {
+                "", "." -> Unit
+                ".." -> if (resolved.isNotEmpty()) resolved.removeAt(resolved.lastIndex)
+                else -> {
+                    resolved += part
+                    val host = root.resolve(resolved.joinToString("/"))
+                    if (Files.isSymbolicLink(host)) {
+                        if (++links > maxLinks) return null
+                        val target = Files.readSymbolicLink(host).toString()
+                        resolved.removeAt(resolved.lastIndex)
+                        if (target.startsWith("/")) resolved.clear()
+                        components(target).asReversed().forEach(pending::addFirst)
+                    }
+                }
+            }
+        }
+        return if (resolved.isEmpty()) root else root.resolve(resolved.joinToString("/"))
+    }
+
+    /** Wie [readText], folgt aber Symlinks im Gast (z. B. `/etc/os-release`). */
+    fun readTextFollowingLinks(guestPath: String): String? {
+        val path = resolveFollowingLinks(guestPath) ?: return null
+        return if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) String(Files.readAllBytes(path), Charsets.UTF_8) else null
+    }
+
+    private fun components(path: String): List<String> = path.split('/')
+
     fun exists(guestPath: String): Boolean = Files.exists(resolve(guestPath), LinkOption.NOFOLLOW_LINKS)
 
     /** Liest eine reguläre Datei (kein Symlink) oder liefert `null`. */

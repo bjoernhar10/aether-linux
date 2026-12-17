@@ -24,6 +24,12 @@
    Sicherheit (Socket-Rechte, Passwort, kein TCP), Bild, Größenänderung, deutsche Tastatur,
    Zwischenablage in beide Richtungen, Audio-Brücke und dass der Stopp alle Prozesse beendet.
    Bericht und Screenshots: `<arbeitsverzeichnis>/e2e/desktop-report.md`, `desktop-*.png`.
+10. optional (`--instance`): Instanz-E2E (`runtime/linux`, `InstanceBackupEndToEndTest`):
+   erkennt Distribution und Architektur, findet und beendet Gastprozesse (inkl. per
+   `setsid` abgelöstem Daemon), sichert die echte Instanz, prüft das Archiv, stellt es in
+   eine Kopie wieder her, vergleicht beide Bäume vollständig und startet Befehle in der
+   Kopie. Braucht freien Platz für Archiv und Kopie (ca. das Doppelte der Instanz); beides
+   wird danach gelöscht. Bericht: `<arbeitsverzeichnis>/e2e/instance-report.md`.
 
 Ergebnis: `<arbeitsverzeichnis>/e2e/report.md`. Ein erneuter Lauf verwendet
 die vorhandene Installation weiter (Persistenztest über Läufe hinweg).

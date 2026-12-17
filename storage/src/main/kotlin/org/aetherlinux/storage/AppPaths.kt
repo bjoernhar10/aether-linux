@@ -19,7 +19,8 @@ class AppPaths(
     val probeWorkDir: File get() = File(filesDir, "probe-work")
     val prootTmpDir: File get() = File(cacheDir, "proot-tmp")
     val downloadsDir: File get() = File(cacheDir, "downloads")
-    val backupStagingDir: File get() = File(cacheDir, "backup-staging")
+    /** Interne Sicherungen (eine Ebene pro Instanz). */
+    val backupsDir: File get() = File(filesDir, "backups")
 
     fun instanceDir(instanceId: String): File {
         require(SAFE_SEGMENT.matches(instanceId)) { "invalid instance id: $instanceId" }
@@ -27,6 +28,11 @@ class AppPaths(
     }
 
     fun rootfsDir(instanceId: String): File = File(instanceDir(instanceId), "rootfs")
+
+    fun backupsDir(instanceId: String): File {
+        require(SAFE_SEGMENT.matches(instanceId)) { "invalid instance id: $instanceId" }
+        return File(backupsDir, instanceId)
+    }
 
     /**
      * Display-Verzeichnis der Desktop-Sitzung einer Instanz (privat, 0700).

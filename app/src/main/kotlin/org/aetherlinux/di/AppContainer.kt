@@ -13,6 +13,7 @@ import org.aetherlinux.desktop.DesktopSettingsStore
 import org.aetherlinux.instance.FileInstanceRepository
 import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.linux.AndroidHostEnvironment
+import org.aetherlinux.linux.InstanceManager
 import org.aetherlinux.linux.LinuxManager
 import org.aetherlinux.runtime.api.ProcessRunner
 import org.aetherlinux.runtime.nativeprobe.NativeProbeRunner
@@ -50,6 +51,7 @@ interface AppContainer {
     val terminalWorkspace: TerminalWorkspace
     val desktopManager: DesktopManager
     val desktopSettings: DesktopSettingsStore
+    val instanceManager: InstanceManager
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -113,6 +115,21 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val desktopManager: DesktopManager by lazy {
         DesktopManager(linuxManager, paths, foregroundTracker, applicationScope)
+    }
+
+    override val instanceManager: InstanceManager by lazy {
+        InstanceManager(
+            context = appContext,
+            paths = paths,
+            repository = instanceRepository,
+            linux = linuxManager,
+            sessions = sessionManager,
+            desktop = desktopManager,
+            foreground = foregroundTracker,
+            scope = applicationScope,
+            dispatchers = dispatchers,
+            creator = "Aether Linux ${org.aetherlinux.BuildConfig.VERSION_NAME}",
+        )
     }
 
     override val sessionManager: SessionManager by lazy {

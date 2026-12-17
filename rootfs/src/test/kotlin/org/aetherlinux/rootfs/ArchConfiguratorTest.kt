@@ -114,4 +114,19 @@ class ArchConfiguratorTest {
         ArchConfigurator().refreshHelpers(files)
         assertEquals(AurSupport.GUEST_BUILD_SCRIPT, helper.readText())
     }
+
+    @Test
+    fun `hostname updates hostname file and hosts entry but keeps user entries`() {
+        val root = tmp.newFolder("host-root")
+        val files = GuestFiles(root)
+        files.writeText("etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\taether\n10.0.0.2\tnas\n")
+        ArchConfigurator().applyHostname(files, "tablet")
+        assertEquals("tablet\n", files.readText("etc/hostname"))
+        assertEquals("127.0.0.1\tlocalhost\n127.0.1.1\ttablet\n10.0.0.2\tnas\n", files.readText("etc/hosts"))
+        val modified = File(root, "etc/hosts").lastModified()
+        File(root, "etc/hosts").setLastModified(modified - 10_000)
+        ArchConfigurator().applyHostname(files, "tablet")
+        assertEquals("unchanged files are not rewritten", modified - 10_000, File(root, "etc/hosts").lastModified())
+        assertEquals("a\n127.0.1.1\tx\n", ArchConfigurator.updateHosts("a\n", "x"))
+    }
 }

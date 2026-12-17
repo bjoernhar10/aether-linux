@@ -121,15 +121,6 @@ class RootfsInstaller(
          * Löscht rekursiv, ohne Symlinks zu folgen, und macht schreibgeschützte
          * Verzeichnisse vorher beschreibbar (im RootFS gibt es 0555-Verzeichnisse).
          */
-        fun deleteRecursively(path: Path) {
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
-            if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-                path.toFile().setWritable(true, true)
-                path.toFile().setExecutable(true, true)
-                path.toFile().setReadable(true, true)
-                Files.newDirectoryStream(path).use { children -> children.forEach { deleteRecursively(it) } }
-            }
-            Files.delete(path)
-        }
+        fun deleteRecursively(path: Path) = FileTrees.delete(path)
     }
 }

@@ -36,8 +36,14 @@ class LinuxEnvironment(
     private val configurator: ArchConfigurator = ArchConfigurator(),
     /** Zusätzliche Bindungen (nur Host-Tests: z. B. CA-Bündel eines Test-Proxys). */
     private val extraBindings: List<Binding> = emptyList(),
-    /** Zusätzliche Gast-Umgebung (nur Host-Tests: z. B. https_proxy). */
+    /** Zusätzliche Gast-Umgebung jedes Prozesses (Instanzkonfiguration; in Host-Tests z. B. https_proxy). */
     private val extraEnvironment: Map<String, String> = emptyMap(),
+    /** Hostname der Instanz für `/etc/hostname` und `/etc/hosts` (`null` = unverändert lassen). */
+    private val hostname: String? = null,
+    /** Eigene DNS-Server der Instanz; leer = Server des aktiven Android-Netzwerks. */
+    private val nameserverOverride: List<String> = emptyList(),
+    /** Wird vor jedem Prozessstart aufgerufen; wirft, wenn die Instanz gesperrt ist (Sicherung/Wiederherstellung). */
+    private val launchGuard: () -> Unit = {},
 ) {
     val files: GuestFiles get() = GuestFiles(rootfs)
 
@@ -53,7 +59,9 @@ class LinuxEnvironment(
         sessionBindings: List<Binding> = emptyList(),
         loopbackOnly: Boolean = false,
     ): LaunchSpec {
-        configurator.writeResolvConf(files, host.nameservers())
+        launchGuard()
+        configurator.writeResolvConf(files, nameserverOverride.ifEmpty { host.nameservers() })
+        hostname?.let { configurator.applyHostname(files, it) }
         configurator.refreshHelpers(files)
         val bindings = GuestBindings(stateDirectory).prepare(host.facts()) + extraBindings + sessionBindings
         val effective = command.copy(environment = extraEnvironment + command.environment)

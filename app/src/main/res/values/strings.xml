@@ -52,12 +52,13 @@
     <string name="notification_setup">Installation läuft</string>
     <string name="notification_desktop">Desktop läuft</string>
     <string name="nav_desktop">Desktop</string>
+    <string name="notification_backup">Sicherung/Wiederherstellung läuft</string>
+    <string name="notification_autostart">Autostart läuft</string>
     <string name="notification_selftest">Selbsttest läuft</string>
     <plurals name="notification_sessions">
         <item quantity="one">%d Linux-Sitzung aktiv</item>
         <item quantity="other">%d Linux-Sitzungen aktiv</item>
     </plurals>
-    <string name="install_arch">Arch Linux ARM installieren</string>
     <string name="install_dialog_text">Lädt das offizielle Arch-Linux-ARM-Archiv (ca. 830 MB) über HTTPS, prüft die OpenPGP-Signatur und entpackt es (ca. 2,1 GB). Danach wird pacman eingerichtet und das System aktualisiert.</string>
     <string name="install_name">Name</string>
     <string name="install_user">Linux-Benutzer (optional, für makepkg/AUR)</string>
@@ -71,7 +72,6 @@
     <string name="instance_upgrade">System aktualisieren</string>
     <string name="instance_add_user">Benutzer anlegen</string>
     <string name="instance_delete">Instanz löschen</string>
-    <string name="instance_delete_confirm">Die Instanz und alle Dateien darin werden gelöscht. Fortfahren?</string>
     <string name="instance_retry">Installation fortsetzen</string>
     <string name="instance_limits">PRoot ist keine VM: kein systemd, keine Kernelmodule, kein Docker. Alle Linux-Benutzer laufen unter derselben Android-UID – es gibt keine Rechtetrennung im Gast.</string>
     <string name="terminal_empty">Keine Sitzung. Öffne eine Instanz und starte ein Terminal.</string>

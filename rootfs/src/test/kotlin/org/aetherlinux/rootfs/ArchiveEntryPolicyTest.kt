@@ -19,10 +19,20 @@ class ArchiveEntryPolicyTest {
     fun rejectsTraversalAndGarbage() {
         assertNull(ArchiveEntryPolicy.sanitize("../evil"))
         assertNull(ArchiveEntryPolicy.sanitize("usr/../../evil"))
-        assertNull(ArchiveEntryPolicy.sanitize("usr\\..\\..\\evil"))
         assertNull(ArchiveEntryPolicy.sanitize(""))
         assertNull(ArchiveEntryPolicy.sanitize("./"))
         assertNull(ArchiveEntryPolicy.sanitize("a\u0000b"))
+    }
+
+    @Test
+    fun backslashIsAnOrdinaryNameCharacter() {
+        // Linux/tar trennen nur mit '/'; systemd-Units heißen z. B. system-systemd\x2dcryptsetup.slice
+        assertEquals(
+            "usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice",
+            ArchiveEntryPolicy.sanitize("./usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice"),
+        )
+        // „..“ zwischen Backslashes ist Teil eines einzelnen Namens, kein Verzeichniswechsel
+        assertEquals("usr\\..\\..\\evil", ArchiveEntryPolicy.sanitize("usr\\..\\..\\evil"))
     }
 
     @Test

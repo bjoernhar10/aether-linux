@@ -8,7 +8,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import android.net.Uri
+import kotlinx.coroutines.flow.update
+import org.aetherlinux.backup.BackupManifest
+import org.aetherlinux.backup.BackupNaming
+import org.aetherlinux.desktop.DesktopManager
+import org.aetherlinux.engine.terminal.GuestTerminalSession
 import org.aetherlinux.instance.Instance
+import org.aetherlinux.instance.InstanceConfig
+import org.aetherlinux.linux.BackupEntry
+import org.aetherlinux.linux.InstanceActivity
+import org.aetherlinux.linux.InstanceManager
+import org.aetherlinux.linux.InstanceOperation
+import org.aetherlinux.linux.InstanceStatus
+import org.aetherlinux.linux.StorageReport
+import org.aetherlinux.rootfs.InstalledSystem
 import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.linux.LinuxManager
 import org.aetherlinux.linux.SetupProgress
@@ -26,6 +40,25 @@ data class InstanceUiState(
     val selfTest: List<RuntimeSelfTest.CheckResult> = emptyList(),
     val selfTestRunning: Boolean = false,
     val message: String? = null,
+    val activity: InstanceActivity = InstanceActivity(),
+    val operation: InstanceOperation? = null,
+    val sessions: List<GuestTerminalSession> = emptyList(),
+    val autostartLog: List<String> = emptyList(),
+    val system: InstalledSystem? = null,
+    val storage: StorageReport? = null,
+    val storageLoading: Boolean = false,
+    val backups: List<BackupEntry> = emptyList(),
+) {
+    val busy: Boolean get() = operation?.finished == false || activity.status == InstanceStatus.BUSY ||
+        activity.status == InstanceStatus.STARTING || activity.status == InstanceStatus.STOPPING
+}
+
+/** Zusatzinformationen, die nur bei Bedarf geladen werden. */
+private data class Details(
+    val system: InstalledSystem? = null,
+    val storage: StorageReport? = null,
+    val storageLoading: Boolean = false,
+    val backups: List<BackupEntry> = emptyList(),
 )
 
 class InstanceViewModel(
@@ -33,17 +66,110 @@ class InstanceViewModel(
     repository: InstanceRepository,
     private val linux: LinuxManager,
     private val sessions: SessionManager,
+    private val manager: InstanceManager,
+    private val desktop: DesktopManager,
 ) : ViewModel() {
+    private val details = MutableStateFlow(Details(backups = manager.backups(instanceId)))
     private val users = MutableStateFlow(linux.users(instanceId))
     private val selfTest = MutableStateFlow<List<RuntimeSelfTest.CheckResult>>(emptyList())
     private val selfTestRunning = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
 
-    val state: StateFlow<InstanceUiState> = combine(
+    private val base = combine(
         repository.instances, linux.progress, users, combine(selfTest, selfTestRunning, message) { a, b, c -> Triple(a, b, c) },
     ) { list, progress, u, (tests, running, msg) ->
         InstanceUiState(list.firstOrNull { it.id == instanceId }, progress[instanceId], u, tests, running, msg)
+    }
+
+    private val runtime = combine(manager.activity, manager.operations, manager.messages, manager.autostartLog, sessions.sessions) { act, ops, msgs, log, list ->
+        RuntimeView(act[instanceId] ?: InstanceActivity(), ops[instanceId], msgs[instanceId], log[instanceId].orEmpty(), list.filter { it.instanceId == instanceId })
+    }
+
+    private data class RuntimeView(
+        val activity: InstanceActivity,
+        val operation: InstanceOperation?,
+        val message: String?,
+        val autostartLog: List<String>,
+        val sessions: List<GuestTerminalSession>,
+    )
+
+    val state: StateFlow<InstanceUiState> = combine(base, runtime, details) { b, r, d ->
+        b.copy(
+            message = b.message ?: r.message,
+            activity = r.activity,
+            operation = r.operation,
+            sessions = r.sessions,
+            autostartLog = r.autostartLog,
+            system = d.system,
+            storage = d.storage,
+            storageLoading = d.storageLoading,
+            backups = d.backups,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InstanceUiState())
+
+    init {
+        refreshSystem()
+    }
+
+    // --- Lebenszyklus und Metadaten
+
+    fun start() = manager.start(instanceId)
+    fun stop() = manager.stop(instanceId)
+    fun restart() = manager.restart(instanceId)
+    fun stopDesktop() = desktop.stop()
+    fun closeSession(session: GuestTerminalSession) = sessions.close(session)
+
+    fun rename(name: String, onResult: (List<String>) -> Unit) {
+        viewModelScope.launch { onResult(manager.rename(instanceId, name)) }
+    }
+
+    fun updateConfig(config: InstanceConfig, onResult: (List<String>) -> Unit) {
+        viewModelScope.launch { onResult(manager.updateConfig(instanceId, config)) }
+    }
+
+    fun refreshSystem() {
+        viewModelScope.launch {
+            val system = runCatching { manager.installedSystem(instanceId) }.getOrNull()
+            details.update { it.copy(system = system) }
+        }
+    }
+
+    fun refreshStorage() {
+        if (details.value.storageLoading) return
+        details.update { it.copy(storageLoading = true) }
+        viewModelScope.launch {
+            val report = runCatching { manager.storage(instanceId) }.getOrNull()
+            details.update { it.copy(storage = report, storageLoading = false, backups = manager.backups(instanceId)) }
+        }
+    }
+
+    fun refreshBackups() {
+        details.update { it.copy(backups = manager.backups(instanceId)) }
+        refreshSystem()
+    }
+
+    // --- Sicherungen
+
+    fun createBackup() = manager.createBackup(instanceId)
+    fun exportInstance(uri: Uri) = manager.exportInstance(instanceId, uri)
+    fun exportBackup(backup: BackupEntry, uri: Uri) = manager.exportBackup(instanceId, backup.file, uri)
+    fun verifyBackup(backup: BackupEntry) = manager.verifyBackup(instanceId, backup.file)
+    fun deleteBackup(backup: BackupEntry) = manager.deleteBackup(instanceId, backup.file)
+    fun restore(backup: BackupEntry) = manager.restore(instanceId, backup.file)
+    fun restore(uri: Uri) = manager.restore(instanceId, uri)
+    fun cancelOperation() = manager.cancelOperation(instanceId)
+    fun dismissOperation() = manager.dismissOperation(instanceId)
+
+    /** Liest das Manifest zur Anzeige im Bestätigungsdialog. */
+    fun readManifest(uri: Uri, onResult: (Result<BackupManifest>) -> Unit) {
+        viewModelScope.launch { onResult(runCatching { manager.readManifest(uri) }) }
+    }
+
+    fun readManifest(backup: BackupEntry, onResult: (Result<BackupManifest>) -> Unit) {
+        viewModelScope.launch { onResult(runCatching { manager.readManifest(backup.file) }) }
+    }
+
+    fun suggestedExportName(): String = BackupNaming.fileName(instanceId, System.currentTimeMillis())
 
     /** Öffnet eine Terminal-Sitzung; liefert die Sitzungs-Id für die Navigation. */
     fun openTerminal(user: GuestUser, title: String, script: String? = null): Int? =
@@ -95,16 +221,13 @@ class InstanceViewModel(
     fun retryInstall() = linux.install(instanceId)
     fun cancelInstall() = linux.cancel(instanceId)
 
-    fun delete(onDone: () -> Unit) {
-        val instance = state.value.instance ?: return
-        viewModelScope.launch {
-            sessions.sessions.value.filter { it.instanceId == instanceId }.forEach { sessions.close(it) }
-            linux.delete(instance)
-            onDone()
-        }
-    }
+    /** Stoppt alle Prozesse der Instanz und löscht sie samt internen Sicherungen. */
+    fun delete(onDone: () -> Unit) = manager.delete(instanceId, onDone)
 
-    fun dismissMessage() { message.value = null }
+    fun dismissMessage() {
+        message.value = null
+        manager.dismissMessage(instanceId)
+    }
 
     fun selfTestReport(): String = buildString {
         appendLine("Aether Linux – Selbsttest (${state.value.instance?.name})")

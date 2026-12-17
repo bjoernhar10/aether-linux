@@ -11,6 +11,7 @@ dependencies {
     api(project(":runtime:proot"))
     api(project(":rootfs"))
     testImplementation(project(":runtime:process"))
+    testImplementation(project(":backup"))
 }
 
 // End-to-End-Test gegen ein echtes Arch-Linux-ARM-RootFS (nur auf Anfrage):

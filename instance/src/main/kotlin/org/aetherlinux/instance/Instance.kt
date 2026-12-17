@@ -17,16 +17,21 @@ data class Instance(
     val defaultUser: String? = null,
     /** Letzte Fehlermeldung (bei [InstanceState.BROKEN]). */
     val lastError: String? = null,
+    /** Bearbeitbare Konfiguration (Hostname, Locale, DNS, Umgebung, Autostart). */
+    val config: InstanceConfig = InstanceConfig(),
 ) {
     init {
         require(ID_PATTERN.matches(id)) { "invalid instance id: $id" }
-        require(name.isNotBlank() && name.length <= MAX_NAME_LENGTH) { "invalid instance name" }
+        require(isValidName(name)) { "invalid instance name" }
     }
 
     companion object {
         /** Ids werden als Verzeichnisnamen verwendet – daher streng. */
         val ID_PATTERN = Regex("[a-z0-9][a-z0-9-]{0,39}")
         const val MAX_NAME_LENGTH = 64
+
+        fun isValidName(name: String): Boolean =
+            name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }
 
         /** Leitet aus einem Anzeigenamen eine gültige, eindeutige Id ab. */
         fun deriveId(name: String, taken: Set<String>): String {

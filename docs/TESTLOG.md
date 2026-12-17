@@ -426,3 +426,54 @@ anfordert, lauscht tatsächlich auf `127.0.0.1` (`/proc/net/tcp`, `/proc/net/udp
 | Leistung (Bildrate, Startzeit) auf dem Tablet | kein Gerät – O-35, Gate G5 |
 | Hardwarebeschleunigung | kein Render-Node auf Android (ADR-032); im Host-Test ebenfalls keiner |
 | KDE Discover | nicht kompatibel, nicht installiert (ADR-032) |
+
+## Phase 4 – 2026-12-17 (Instanzverwaltung und Sicherungen)
+
+Umgebung wie in der Desktop-Phase: Linux-Host (x86_64) mit qemu-user-static für den
+aarch64-Gast, PRoot aus `third_party/` für den Host gebaut, bestehende Arch-Linux-ARM-Instanz
+aus T-30/T-32. Der Host-Test läuft als root (siehe O-46).
+
+### T-34 Build, Unit-Tests, Lint
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → erfolgreich.
+
+| Modul | Tests | übersprungen | Fehler |
+|---|---|---|---|
+| `:backup` (Rundreise mit Rechten 0000–0777, Symlinks inkl. hängender und absoluter, Hardlinks als Kopie, leere Verzeichnisse, mtimes, Unicode- und `\`-Namen, Sockets/FIFOs übersprungen; manipulierte Archive: Pfad-Traversal, Symlink-Elternverzeichnis, Duplikat, fremder Eintragstyp, falsche Prüfsumme, abgeschnittenes gzip, fehlendes Manifest, zu neue Formatversion; zu wenig Speicher; Abbruch räumt das Ziel auf; `RootfsSwap` inkl. Rollback und Absturz-Wiederherstellung) | 14 | 0 | 0 |
+| `:rootfs` (u. a. `DistributionTest`: Erkennung über `ID`/`ID_LIKE`, os-release über Gast-Symlinks, ELF-Architektur; Hostname in `/etc/hosts`; `\` ist ein normales Namenszeichen) | 36 | 0 | 0 |
+| `:instance` (Umbenennen, Konfiguration validieren und speichern, alte JSON-Dateien ohne Konfiguration laden) | 11 | 0 | 0 |
+| `:runtime:process` (`InstanceProcesses` gegen nachgebautes `/proc` und einen echten Prozess: Zuordnung über `--rootfs=`, Nachfahren und cwd; SIGTERM → SIGKILL, Gast vor Tracer, PID-Wiederverwendung erkannt) | 14 | 0 | 0 |
+| `:app` (u. a. `ConfigParsingTest` für die Umgebungsvariablen-Eingabe) | 11 | 0 | 0 |
+| übrige Module | 252 | 8 (E2E ohne `-Paether.e2e.dir`) | 0 |
+
+Lint: keine neuen Warnungen (zwei durch den Umbau ungenutzte Strings entfernt).
+
+### T-35 Instanz Ende-zu-Ende (`InstanceBackupEndToEndTest`, bestanden)
+
+Gegen die echte Arch-Instanz (187 562 Einträge, 5 064 MiB):
+
+| Schritt | Ergebnis |
+|---|---|
+| Erkennung (os-release, ELF) | „Arch Linux ARM“, `aarch64` |
+| Prozesse finden (Shell, Hintergrundprozess, per `setsid` abgelöster Daemon) | 4 Prozesse inkl. Daemon, PSS ≈ 17 MB |
+| Kontrolliert beenden | 27 ms, 0 × SIGKILL, 0 übrig |
+| Sicherung schreiben | 2 294 MiB Archiv in 96 s; 30 Sockets/FIFOs übersprungen |
+| Prüfung (gzip-CRC + SHA-256 über alle Einträge) | 18 s, in Ordnung |
+| Wiederherstellung (Staging + `RootfsSwap`) | 23 s; 0 verworfene Symlinks; 31 Sonderbits (setuid/setgid/sticky) nicht anwendbar, wie bei der Installation |
+| Baumvergleich Original ↔ Wiederherstellung (Typ, Modus, mtime, Größe, SHA-256, Link-Ziel) | 187 562 Einträge, **0 Abweichungen** |
+| Wiederhergestellte Instanz starten | `os-release` korrekt, `pacman -Q` = 691 Pakete, Benutzer `aether` vorhanden, `/etc/shadow` 0600, `su aether` legt Datei im Home an |
+
+**Gefundener Fehler:** Der erste Lauf scheiterte bei der Prüfung („Prüfsumme stimmt nicht“).
+Ursache: `ArchiveEntryPolicy` behandelte `\` als Pfadtrenner, Namen wie
+`system-systemd\x2dcryptsetup.slice` wurden umgeschrieben. Behoben (Korrektur an ADR-019 in
+ADR-035), Regressionstests in `:rootfs` und `:backup`; Altlast in bestehenden Installationen: O-47.
+
+### Nicht durchgeführt (mit Grund)
+
+| Test | Grund |
+|---|---|
+| Export/Import über das Storage Access Framework (Dateiauswahl, Cloud-Anbieter) | kein Gerät/Emulator – O-41; nur kompiliert und gelintet. Die Stream-Logik dahinter ist dieselbe wie im Host-Test |
+| UI der Instanzverwaltung (Dialoge, Bestätigungen, Fortschritt) | kein Gerät – O-41 |
+| Speicherplatzprüfung mit `StorageManager.getAllocatableBytes` | nur auf Android – O-41 |
+| Lesepfad für Dateien mit Modus 0000 | Host läuft als root – O-46 |
+| Debian, Ubuntu, Fedora, Alpine | bewusst nur vorbereitet (ADR-033), nicht installierbar |

@@ -14,7 +14,8 @@ object ArchiveEntryPolicy {
     fun sanitize(entryName: String): String? {
         if (entryName.isEmpty() || '\u0000' in entryName) return null
         val parts = ArrayList<String>()
-        for (part in entryName.replace('\\', '/').split('/')) {
+        // Nur '/' trennt (tar, Linux); '\\' ist ein gewöhnliches Namenszeichen (z. B. systemd-Units „…\\x2d…“).
+        for (part in entryName.split('/')) {
             when (part) {
                 "", "." -> Unit
                 ".." -> return null // kein Hinaufsteigen erlaubt, auch nicht „harmlos“

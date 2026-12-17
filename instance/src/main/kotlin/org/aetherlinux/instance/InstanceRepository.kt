@@ -16,7 +16,8 @@ import org.aetherlinux.core.DispatcherProvider
 interface InstanceRepository {
     val instances: StateFlow<List<Instance>>
     suspend fun load()
-    suspend fun create(name: String, sourceId: String): Instance
+    suspend fun create(name: String, sourceId: String, config: InstanceConfig = InstanceConfig()): Instance
+    suspend fun rename(id: String, name: String)
     suspend fun updateState(id: String, state: InstanceState)
     suspend fun update(id: String, transform: (Instance) -> Instance)
     suspend fun remove(id: String)
@@ -53,13 +54,15 @@ class FileInstanceRepository(
         }
     }
 
-    override suspend fun create(name: String, sourceId: String): Instance = mutex.withLock {
+    override suspend fun create(name: String, sourceId: String, config: InstanceConfig): Instance = mutex.withLock {
+        require(config.isValid) { "invalid configuration" }
         val current = _instances.value
         val instance = Instance(
             id = Instance.deriveId(name, current.mapTo(HashSet()) { it.id }),
             name = name.trim(),
             sourceId = sourceId,
             createdAtMillis = clock(),
+            config = config,
         )
         persist(current + instance)
         instance
@@ -75,6 +78,12 @@ class FileInstanceRepository(
         val current = _instances.value
         require(current.any { it.id == id }) { "unknown instance: $id" }
         persist(current.map { if (it.id == id) transform(it).also { n -> require(n.id == id) { "id must not change" } } else it })
+    }
+
+    override suspend fun rename(id: String, name: String) {
+        val trimmed = name.trim()
+        require(Instance.isValidName(trimmed)) { "invalid instance name" }
+        update(id) { it.copy(name = trimmed) }
     }
 
     override suspend fun remove(id: String) = mutex.withLock {

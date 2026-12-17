@@ -79,10 +79,16 @@ fun AetherApp(container: AppContainer) {
     }
     var openInstance by rememberSaveable { mutableStateOf<String?>(null) }
     var desktopFullscreen by rememberSaveable { mutableStateOf(false) }
+    /** Instanz, für die der Desktop-Tab KDE Plasma automatisch starten soll. */
+    var desktopLaunch by rememberSaveable { mutableStateOf<String?>(null) }
     val homeViewModel: HomeViewModel = viewModel {
-        HomeViewModel(container.instanceRepository, container.linuxRuntime, container.processSupervisor) { name, user ->
-            container.linuxManager.createAndInstall(name, user)
-        }
+        HomeViewModel(
+            container.instanceRepository,
+            container.linuxRuntime,
+            container.processSupervisor,
+            install = { name, user -> container.linuxManager.createAndInstall(name, user) },
+            manager = container.instanceManager,
+        )
     }
     val compatViewModel: CompatibilityViewModel = viewModel { CompatibilityViewModel(container.compatibilityChecker) }
     val runtimeViewModel: RuntimePrototypeViewModel = viewModel { RuntimePrototypeViewModel(container.probeExecutor) }
@@ -93,13 +99,20 @@ fun AetherApp(container: AppContainer) {
                 null -> HomeScreen(homeViewModel, onOpenInstance = { openInstance = it }, modifier = modifier)
                 else -> {
                     val instanceViewModel: InstanceViewModel = viewModel(key = "instance-$id") {
-                        InstanceViewModel(id, container.instanceRepository, container.linuxManager, container.sessionManager)
+                        InstanceViewModel(
+                            id, container.instanceRepository, container.linuxManager, container.sessionManager,
+                            container.instanceManager, container.desktopManager,
+                        )
                     }
                     InstanceScreen(
                         instanceViewModel,
                         onOpenTerminal = { sessionId ->
                             container.terminalWorkspace.update { it.select(sessionId) }
                             current = Destination.TERMINAL
+                        },
+                        onStartDesktop = { instanceId ->
+                            desktopLaunch = instanceId
+                            current = Destination.DESKTOP
                         },
                         onBack = { openInstance = null },
                         modifier = modifier,
@@ -119,6 +132,8 @@ fun AetherApp(container: AppContainer) {
                 },
                 fullscreen = desktopFullscreen,
                 onFullscreenChange = { desktopFullscreen = it },
+                launchRequest = desktopLaunch,
+                onLaunchHandled = { desktopLaunch = null },
                 modifier = modifier,
             )
             Destination.COMPAT -> CompatibilityScreen(compatViewModel, modifier)

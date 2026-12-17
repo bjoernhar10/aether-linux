@@ -43,6 +43,20 @@ class ArchConfigurator(
         }
     }
 
+    /**
+     * Setzt den Hostnamen der Instanz in `/etc/hostname` und die
+     * `127.0.1.1`-Zeile in `/etc/hosts`; übrige Einträge bleiben erhalten.
+     * Geschrieben wird nur bei Abweichung. (Der Kernel-Hostname – `uname -n` –
+     * bleibt der von Android; PRoot kann ihn nicht ändern.)
+     */
+    fun applyHostname(files: GuestFiles, hostname: String) {
+        require(HOSTNAME.matches(hostname)) { "invalid hostname" }
+        if (files.readText("etc/hostname")?.trim() != hostname) files.writeText("etc/hostname", "$hostname\n")
+        val hosts = files.readText("etc/hosts") ?: HOSTS.replace("@HOST@", hostname)
+        val updated = updateHosts(hosts, hostname)
+        if (updated != files.readText("etc/hosts")) files.writeText("etc/hosts", updated)
+    }
+
     fun writeResolvConf(files: GuestFiles, nameservers: List<String>) {
         val servers = nameservers.filter { NAMESERVER.matches(it) }.distinct().take(3).ifEmpty { FALLBACK_NAMESERVERS }
         val text = buildString {
@@ -122,6 +136,16 @@ class ArchConfigurator(
          * systemd-Dienste voraus, die es unter PRoot nicht gibt. Übrig bleibt
          * die klassische Reihenfolge Datei → eigener Hostname → DNS (resolv.conf).
          */
+        private val HOSTNAME = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+        internal fun updateHosts(hosts: String, hostname: String): String {
+            val line = "127.0.1.1\t$hostname"
+            val lines = hosts.lines().dropLastWhile { it.isEmpty() }
+            val replaced = lines.map { if (it.trimStart().startsWith("127.0.1.1")) line else it }
+            val result = if (replaced.any { it == line }) replaced else replaced + line
+            return result.joinToString("\n", postfix = "\n")
+        }
+
         fun patchNsswitch(original: String): String = original.lines().joinToString("\n") { line ->
             if (line.trimStart().startsWith("hosts:")) "hosts: files myhostname dns" else line
         }

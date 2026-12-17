@@ -61,10 +61,14 @@ Entscheidungen mit Begründung: [docs/DECISIONS.md](docs/DECISIONS.md).
 /data/data/org.aetherlinux/     (app_data_file)
 ├── files/
 │   ├── instances.json          Instanz-Metadaten (atomar geschrieben)
-│   └── instances/<id>/
-│       ├── rootfs/             Arch Linux ARM RootFS (+ .aether-installed-Marker)
-│       ├── rootfs.staging/     nur während des Entpackens
-│       └── state/              resolv.conf-Quelle, /dev/shm, Ersatzdateien für /proc
+│   ├── instances/<id>/
+│   │   ├── rootfs/             Arch Linux ARM RootFS (+ .aether-installed-Marker)
+│   │   ├── rootfs.partial/     nur während des Entpackens (Installation)
+│   │   ├── rootfs.restore/     nur während einer Wiederherstellung/eines Imports (Staging)
+│   │   ├── rootfs.old/         nur während des Austauschs nach einer Wiederherstellung
+│   │   └── state/              /dev/shm, Ersatzdateien für /proc (wird neu erzeugt, nicht gesichert)
+│   ├── backups/<id>/           interne Sicherungen *.aether-backup.tar.gz (ADR-035)
+│   └── d/<hash>/               Display-Verzeichnis der Desktop-Sitzung (ADR-030)
 ├── cache/
 │   ├── proot-tmp/              PROOT_TMP_DIR
 │   └── downloads/              Tarball + .sig (nach erfolgreicher Installation gelöscht)
@@ -182,10 +186,10 @@ Plattformzugriffe.
 
 | Verantwortung | Modul | Typ | Inhalt (Phase 1) |
 |---|---|---|---|
-| Android UI | `:app` | Android-App | Compose/Material 3, NavigationRail (≥ 600 dp) bzw. NavigationBar, ViewModels (StateFlow), `AppContainer` (DI), `LinuxManager`, `SessionManager`, `RuntimeService` (FGS), `TerminalView` |
+| Android UI | `:app` | Android-App | Compose/Material 3, NavigationRail (≥ 600 dp) bzw. NavigationBar, ViewModels (StateFlow), `AppContainer` (DI), `LinuxManager`, `InstanceManager` (Lebenszyklus, Sicherungen, SAF), `SessionManager`, `DesktopManager`, `RuntimeService` (FGS), `TerminalView` |
 | Gemeinsame Basis | `:core:common` | JVM | `DispatcherProvider`, `Logger`, `ByteSize` |
 | Linux Runtime | `:runtime:api` | JVM | `LaunchSpec`, `ProcessRunner`, `LinuxRuntime`, `GuestCommand`, `RuntimeAvailability` |
-| Process Management | `:runtime:process` | JVM | `JvmProcessRunner` (nebenläufiges Lesen, Timeout, Abbruch), `ProcessSupervisor` (Zählung für Phantom-Limit) |
+| Process Management | `:runtime:process` | JVM | `JvmProcessRunner` (nebenläufiges Lesen, Timeout, Abbruch), `ProcessSupervisor` (Zählung für Phantom-Limit), `ProcessTree`, `InstanceProcesses` (Prozesse einer Instanz finden, Speicher messen, kontrolliert beenden, ADR-034) |
 | PRoot Integration | `:runtime:proot` | JVM | `ProotConfig`, `ProotCommandBuilder`, `ProotRuntime`, `GuestBindings` |
 | PRoot (nativ) | `:runtime:prootnative` | Android + NDK | CMake-Build von `third_party/proot` + `talloc` → `libproot.so`, `libproot-loader.so` (ADR-017) |
 | Linux-Umgebung | `:runtime:linux` | JVM | `LinuxEnvironment`, `ArchBootstrap`, `GuestUsers`, `PackageProfiles`/`PackageCompatibility`, `RuntimeSelfTest`, E2E-Test |
@@ -194,10 +198,10 @@ Plattformzugriffe.
 | Terminal-Ansicht | `:engine:terminal-view` | Android | Termux `TerminalView`, `TerminalRenderer`, Textauswahl |
 | Terminal-Anbindung | `:engine:terminal` | Android | `GuestTerminalSession` (Sitzung im Gast, Lebenszyklus), `TerminalShortcuts`, `TerminalSettings`, Terminal-E2E-Test |
 | Desktop Engine | `:engine:desktop` | JVM | `DesktopSession` (Start/Stopp der Gast-Sitzung), RFB-Client (`vnc/`), `KeyTranslator`, `Viewport`, `DisplayModeCalculator`, `DesktopCheck` |
-| RootFS Management | `:rootfs` | JVM | `RootfsSource`, `HttpsDownloader`, `OpenPgpSignatureVerifier`, `RootfsExtractor`, `ArchConfigurator`, `AurSupport`, `RootfsInstaller`, `GuestFiles` |
+| RootFS Management | `:rootfs` | JVM | `RootfsSource`, `HttpsDownloader`, `OpenPgpSignatureVerifier`, `RootfsExtractor`, `ArchConfigurator`, `AurSupport`, `RootfsInstaller`, `GuestFiles`, `FileTrees`, `Distribution`/`Distributions`, `OsRelease`, `ElfArchitecture`, `InstalledSystem` (ADR-033) |
 | Storage Management | `:storage` | Android | `AppPaths` (einzige Pfadquelle, `lib*.so`-Regel), `StorageInfo` (StatFs) |
-| Instance Management | `:instance` | JVM | `Instance`, `FileInstanceRepository` (JSON, atomares Schreiben, StateFlow) |
-| Backup Management | `:backup` | JVM | `BackupManifest`, `BackupNaming`, `BackupManager`-Schnittstelle |
+| Instance Management | `:instance` | JVM | `Instance`, `InstanceConfig` (Hostname, Locale, Zeitzone, DNS, Umgebung, Autostart; Validierung), `FileInstanceRepository` (JSON, atomares Schreiben, Umbenennen, StateFlow) |
+| Backup Management | `:backup` | JVM | `BackupWriter`, `BackupReader` (Prüfen/Wiederherstellen), `BackupManifest`, `BackupIntegrity`, `RootfsSwap` (atomarer Austausch mit Rücksicherung), `BackupNaming` (ADR-035) |
 | Device Compatibility | `:compat` | Android | `AndroidDeviceFactsCollector` (nur öffentliche APIs), `CompatibilityEvaluator` (reine Bewertung), `CompatibilityChecker` |
 
 Abhängigkeiten (vereinfacht, Pfeil = „hängt ab von“):
@@ -245,6 +249,29 @@ Ausgabe: PTY-Master ─► Lese-Thread ─► Main-Handler ─► TerminalEmulat
 Zuordnung zu den Begriffen aus §1/§2: `RuntimeBackend` = `LinuxRuntime`,
 `ProotBackend` = `ProotRuntime`, `SessionService` = `RuntimeService` + `SessionManager`,
 DNS-Bridge = `AndroidHostEnvironment`. Display-Server und weitere Bridges folgen ab Phase 5.
+
+### Instanzverwaltung und Sicherung
+
+```
+InstanceScreen ─► InstanceViewModel ─► InstanceManager ─┬─► LinuxManager (Umgebung mit InstanceConfig, Sperre, Installation, Löschen)
+HomeScreen (Import)                                      ├─► SessionManager / DesktopManager (Sitzungen der Instanz beenden)
+                                                         ├─► InstanceProcesses (/proc: finden, PSS, SIGTERM → SIGKILL)
+                                                         ├─► BackupWriter / BackupReader / RootfsSwap (:backup)
+                                                         └─► ContentResolver (Storage Access Framework: Export/Import)
+```
+
+- **Status** je Instanz (`InstanceActivity`): gestoppt, startet, läuft, wird gestoppt,
+  beschäftigt (Sicherung). Abgeleitet aus Start-Markierung, gefundenen Prozessen (Abfrage alle 3 s,
+  nur solange eine Ansicht zusieht), Terminal-Sitzungen und Desktop-Sitzung.
+- **Konfiguration** wirkt über `LinuxManager.environment(id)`: `LinuxEnvironment` erhält
+  Umgebung, Hostname und DNS-Server der Instanz und schreibt `/etc/hostname`, `/etc/hosts`
+  (nur die `127.0.1.1`-Zeile) und `/etc/resolv.conf` vor jedem Start.
+- **Sperre:** Während Sicherung, Wiederherstellung und Löschen wirft `launchSpec` für diese
+  Instanz – kein Terminal, Desktop oder Autostart kann dazwischen starten.
+- **Sicherung/Wiederherstellung** laufen im Anwendungs-Scope mit Foreground Service
+  (`backup-<id>`); Fortschritt als `StateFlow`, Abbruch jederzeit außer während des Austauschs.
+- Details und Begründungen: ADR-033 (Distributionen), ADR-034 (Lebenszyklus, Prozesse),
+  ADR-035 (Sicherungsformat).
 
 ### Runtime-Prototyp (Ablauf)
 
