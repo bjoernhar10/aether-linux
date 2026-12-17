@@ -85,6 +85,8 @@ fun InstanceScreen(
     modifier: Modifier = Modifier,
     /** Nach dem Löschen (die Instanz existiert nicht mehr). */
     onDeleted: () -> Unit = { onBack?.invoke() },
+    /** Öffnet den Einrichtungsassistenten für diese Instanz (Fortschritt, Protokoll, Zurücksetzen). */
+    onOpenSetup: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val instance = state.instance
@@ -158,7 +160,10 @@ fun InstanceScreen(
                         if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                         else LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(progress?.detail.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = viewModel::cancelInstall) { Text(stringResource(R.string.cancel)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = viewModel::cancelInstall) { Text(stringResource(R.string.cancel)) }
+                            TextButton(onClick = onOpenSetup) { Text("Details im Assistenten") }
+                        }
                     }
                 }
             }
@@ -166,7 +171,10 @@ fun InstanceScreen(
         if (instance?.state == InstanceState.BROKEN || progress?.error != null) {
             item {
                 StatusCard(CheckStatus.FAIL, "Installation unvollständig", instance?.lastError ?: progress?.error.orEmpty())
-                Button(onClick = viewModel::retryInstall) { Text(stringResource(R.string.instance_retry)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = viewModel::retryInstall) { Text(stringResource(R.string.instance_retry)) }
+                    OutlinedButton(onClick = onOpenSetup) { Text("Im Assistenten öffnen") }
+                }
             }
         }
 

@@ -105,11 +105,21 @@ Umgesetzt in Phase 2, Terminal in Phase 3 ersetzt (Desktop folgt in Phase 5):
 
 ### Installation einer Instanz
 
-`LinuxManager.install()` → `RootfsInstaller`: Spiegel der Reihe nach (HTTPS), `.sig`, dann
-Tarball mit Fortsetzung → OpenPGP-Prüfung (ADR-018) → Platzprüfung (3 GiB) →
-`RootfsExtractor` in `rootfs.staging` (ADR-019) → `ArchConfigurator` (ADR-020) →
-Verschieben + Marker → `ArchBootstrap` im Gast (Keyring, Kernel-Pakete entfernen,
-`pacman -Syu`, optional Benutzer) → Instanz `READY`. Fortschritt und Protokoll als StateFlow.
+`SetupWizardScreen` → `SetupWizardViewModel` → `LinuxManager.startSetup(name, profile, user)`
+(ADR-038). Der Manager legt `setup.json` an und startet `SetupPipeline` (`runtime/linux`):
+
+1. `RootfsInstaller`: Spiegel der Reihe nach (HTTPS), `.sig`, dann Tarball mit Fortsetzung →
+   OpenPGP-Prüfung (ADR-018) → Platzprüfung → `RootfsExtractor` in `rootfs.staging` (ADR-019) →
+   `ArchConfigurator` (ADR-020) → Verschieben + Marker.
+2. pacman-Einrichtung mit den Schritten von `ArchBootstrap`.
+3. Messung im Gast und Speicherprüfung (ADR-039), Profilpakete, Benutzer.
+4. Überprüfung im Gast.
+5. Abschlussmarker.
+
+Jede Zustandsänderung wird atomar in `setup.json` gespeichert, jede Ausgabezeile in `setup.log`.
+`LinuxManager.setup` liefert den Live-Zustand für die UI: Stufe, Anteil, Übertragung und Protokoll.
+Die Instanz wird nur bei `SetupRecord.isComplete` `READY`. `recoverInterrupted()` markiert beim Start
+abgebrochene Läufe.
 
 ## 5. Grafik- und Eingabepfad (Desktop)
 

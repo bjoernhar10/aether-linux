@@ -533,3 +533,97 @@ Umbenennen benennt den Link um.
 Neue Dateien gehören wie alles im RootFS der App-UID; im Gast erscheinen sie über PRoot als dem
 Sitzungsbenutzer gehörend. Ein Texteditor ist nicht enthalten – dafür gibt es `nano`/`vim` im
 Terminal und Kate im Desktop.
+
+## ADR-038 – Einrichtungsassistent mit drei Profilen und persistentem Installationsstand
+**Status:** angenommen (Ersteinrichtung)
+
+Neue Instanzen entstehen nur noch über den Assistenten (`ui/setup`). Der alte Dialog „Neue Instanz“
+wurde entfernt. Der Assistent öffnet sich beim ersten Start einmalig, solange keine Instanz existiert.
+Danach ist er über „Instanz anlegen“, „Neue Instanz“ und „Im Assistenten öffnen“ erreichbar.
+Er hat 15 Schritte:
+
+1. Willkommen
+2. Gerät
+3. Android
+4. CPU
+5. PRoot
+6. Speicher – Schritte 2–6 nutzen die echten Prüfungen von `CompatibilityChecker` und
+   `ProotRuntime.availability()`. Ein FAIL sperrt „Weiter“, eine Warnung nicht.
+7. Profil
+8. Benutzer
+9. Download
+10. Signatur
+11. Entpacken
+12. pacman-Einrichtung
+13. Pakete
+14. Überprüfung
+15. Abschluss – Schritte 9–15 folgen der laufenden Installation und lassen sich nicht anwählen.
+
+**Profile** (`InstallProfile`, kumulativ):
+- **Minimal:** Basis-RootFS plus nano, less, which, tar, gzip, unzip, wget, htop.
+- **Developer:** zusätzlich base-devel, git, python, python-pip, nodejs, npm, gcc, make, rust,
+  openssh, neovim, tmux.
+- **KDE Plasma Desktop:** zusätzlich das Desktop-Paketprofil aus Phase 4: TigerVNC als
+  Display-Backend, Openbox, tint2, Breeze, Dolphin, Konsole, Kate und Systemeinstellungen, angezeigt
+  im integrierten Viewer. Die Plasma-Shell und KWin werden **nicht** installiert, weil sie unter PRoot
+  ohne Render-Node nicht laufen (ADR-032). Das steht vor der Auswahl, im Abschluss und in einem Test,
+  der `plasma-desktop`, `plasma-workspace` und `kwin` im Profil verbietet.
+
+**Ablauf** (`SetupPipeline`, Modul `runtime/linux`, reines JVM):
+- `RootfsInstaller` übernimmt Download (HTTP-Range-Fortsetzung), OpenPGP-Prüfung und Entpacken.
+  Die Geschwindigkeit wird über ein gleitendes 5-s-Fenster gemessen, daraus die Restzeit berechnet.
+- Danach laufen die Schritte von `ArchBootstrap` ohne Benutzer und Marker:
+  `pacman-key --init/--populate`, Kernelpakete entfernen, `pacman -Syu`.
+- Vor der Paketinstallation misst die Pipeline den Bedarf im Gast und vergleicht ihn mit dem freien
+  Speicher. Dann installiert sie die Profilpakete und legt den Benutzer an.
+- Die Überprüfung läuft immer vollständig im Gast. Sie prüft:
+  - `uname -m` = aarch64 und `ID=archarm`
+  - pacman und Schlüsselbund
+  - `pacman -T` über alle Profilpakete
+  - Versionsaufrufe aller Werkzeuge
+  - Schreibtest und Benutzer
+- Erst danach wird der Marker `/var/lib/aether/bootstrap-done` geschrieben.
+- Den Fortschritt der Paketinstallation leitet die Pipeline aus der echten pacman-Ausgabe ab
+  (`Packages (N)`, `… downloading...`, `installing …`).
+
+**Persistenz** (`SetupStore`):
+- `<instanz>/setup.json` wird atomar geschrieben und enthält:
+  - Profil, Benutzer, Status (`RUNNING`, `FAILED`, `CANCELLED`, `INTERRUPTED`, `COMPLETED`)
+  - aktuelle und erledigte Stufen, erledigte Gast-Teilschritte
+  - Fehlerstufe und -schritt, Versuche, gemessene Größen, Prüfergebnisse
+- `setup.log` enthält das vollständige Protokoll (bis 4 MiB, danach gekürzt).
+
+**Fortsetzen:**
+- Erledigte Stufen und Teilschritte werden übersprungen.
+- Muss das RootFS neu entpackt werden, gelten alle Gast-Schritte wieder als offen.
+- Abbruch speichert `CANCELLED`.
+- Beim App-Start werden `RUNNING`-Stände ohne laufenden Auftrag zu `INTERRUPTED`.
+
+**Nie fälschlich „fertig“:**
+- `SetupRecord.isComplete` verlangt den Status `COMPLETED` **und** die Stufe FINISH.
+- `LinuxManager` setzt die Instanz nur dann auf `READY`.
+- Eine Instanz, die `READY` meldet, deren Stand aber unvollständig ist, wird beim Start auf `BROKEN`
+  zurückgesetzt.
+
+**Zurücksetzen** geht nur nach einem Bestätigungsdialog. Es löscht RootFS, Staging, Stand, Protokoll
+und Instanz. Teilweise geladene Archive werden mitgelöscht, sofern keine andere Installation läuft.
+
+## ADR-039 – Speicherbedarf aus den Paketdatenbanken, Nachmessung im Gast
+**Status:** angenommen (Ersteinrichtung)
+
+Die Schätzung vor der Installation stammt aus `profile-sizes.json`, erzeugt mit
+`tools/profile-sizes/compute.py`. Quellen:
+- `%CSIZE%` und `%ISIZE%` aus core, extra und alarm
+- die lokale pacman-Datenbank des RootFS-Archivs
+- die Archivgröße
+
+Eine echte Instanz belegt rund 15 % mehr als die Summe der „Installed Size“. Daraus ergibt sich:
+
+```
+benötigt frei = max(Archiv + 1,15 × RootFS, 1,15 × (RootFS − Kernel) + 1,15 × Profil + Download) + 512 MiB
+```
+
+Die Daten veralten. Deshalb misst der Assistent nach der pacman-Einrichtung im Gast mit
+`pacman -Sp --needed` und `pacman -Si` genau nach und bricht bei zu wenig Speicher ab, bevor pacman
+beginnt. Die UI nennt das Datum der Daten. Statische Zahlen für Geräteeigenschaften gibt es nicht.
+Speicher, RAM und ABI kommen immer vom Gerät.

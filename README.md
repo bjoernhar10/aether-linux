@@ -44,8 +44,14 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
 
 ## Was funktioniert (Phase 2, 3, Desktop und Instanzverwaltung)
 
-- Instanz anlegen: Download (Fortschritt, Fortsetzung, Spiegel-Ausweichen), Signaturprüfung,
-  sicheres Entpacken, Konfiguration, Ersteinrichtung (Keyring, `pacman -Syu`, Benutzer)
+- Einrichtungsassistent ohne Terminal-Befehle (ADR-038): 15 Schritte von der Geräteprüfung
+  (Android, CPU, PRoot, Speicher) über die Profilwahl – Minimal, Developer oder
+  KDE-Desktop (KDE-Anwendungen mit Openbox; ohne Plasma-Shell, ADR-032) – bis zur Überprüfung der
+  Linux-Umgebung im Gast. Er zeigt den Speicherbedarf aus den Paketdatenbanken (ADR-039),
+  Fortschritt, Download-Geschwindigkeit und das Protokoll und speichert den Stand dauerhaft. Eine
+  Installation lässt sich abbrechen, wiederholen, fortsetzen und nach Bestätigung zurücksetzen.
+- Installation: Download (Fortsetzung, Spiegel-Ausweichen), OpenPGP-Signaturprüfung,
+  sicheres Entpacken, Konfiguration, pacman-Einrichtung (Keyring, `pacman -Syu`), Benutzer
 - Terminal (Phase 3, Termux-Engine): echtes PTY, xterm-256color mit 256 Farben und
   True Color, UTF-8/Unicode inkl. breiter Zeichen, Scrollback (bis 50 000 Zeilen),
   Maus (Rad, Rechtsklick-Menü, Mittelklick-Einfügen, Maus-Reporting für tmux/htop/Neovim),

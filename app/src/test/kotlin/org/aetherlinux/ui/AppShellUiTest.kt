@@ -28,10 +28,13 @@ import org.robolectric.annotation.Config
 class AppShellUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun launch() {
+    /** [firstRun]: Einrichtungsassistent beim Start zulassen (sonst als bereits gezeigt markiert). */
+    private fun launch(firstRun: Boolean = false) {
         val app = RuntimeEnvironment.getApplication()
         // Robolectric setzt kein nativeLibraryDir; ohne PRoot-Binärdatei meldet die Runtime „nicht verfügbar“.
         app.applicationInfo.nativeLibraryDir = java.io.File(app.filesDir.parentFile, "lib").apply { mkdirs() }.path
+        app.getSharedPreferences(SharedUiPreferences.FILE, android.content.Context.MODE_PRIVATE).edit()
+            .putBoolean(SharedUiPreferences.KEY_WIZARD, !firstRun).commit()
         val container = DefaultAppContainer(app)
         compose.setContent { AetherTheme { AetherApp(container) } }
         compose.waitForIdle()
@@ -123,5 +126,23 @@ class AppShellUiTest {
         Screenshots.capture(compose, "app-phone-landscape")
         compose.onNodeWithContentDescription("Terminal", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Keine Terminal-Sitzung").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w1280dp-h800dp-land-xhdpi")
+    fun firstRunOpensSetupWizardOnce() {
+        launch(firstRun = true)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("SCHRITT 1 VON 15").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Arch Linux einrichten").assertIsDisplayed()
+        compose.onNodeWithText("Gut zu wissen".uppercase()).assertIsDisplayed()
+        Screenshots.capture(compose, "wizard-first-run")
+        compose.onNodeWithText("Weiter").performClick()
+        compose.onNodeWithText("SCHRITT 2 VON 15").assertIsDisplayed()
+        compose.onNodeWithText("Schließen").performClick()
+        compose.waitForIdle()
+        // Zurück im Gerüst; über das Dashboard lässt sich der Assistent erneut öffnen.
+        compose.onNodeWithText("Noch keine Linux-Instanz").assertIsDisplayed()
+        compose.onNodeWithText("Instanz anlegen").performClick()
+        compose.onNodeWithText("SCHRITT 1 VON 15").assertIsDisplayed()
     }
 }

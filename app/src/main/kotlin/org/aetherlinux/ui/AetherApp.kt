@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,8 @@ import org.aetherlinux.ui.components.Tone
 import org.aetherlinux.ui.runtime.RuntimePrototypeScreen
 import org.aetherlinux.ui.runtime.RuntimePrototypeViewModel
 import org.aetherlinux.ui.settings.AboutContent
+import org.aetherlinux.ui.setup.SetupWizardScreen
+import org.aetherlinux.ui.setup.SetupWizardViewModel
 import org.aetherlinux.ui.settings.InputHelpContent
 import org.aetherlinux.ui.settings.SettingsPage
 import org.aetherlinux.ui.settings.SettingsScreen
@@ -106,7 +109,13 @@ fun AetherApp(container: AppContainer) {
     }
 
     var openInstance by rememberSaveable { mutableStateOf<String?>(null) }
-    var createInstance by rememberSaveable { mutableStateOf(false) }
+    /** Einrichtungsassistent: `null` = geschlossen, "" = neue Installation, sonst Instanz-ID. */
+    var wizard by rememberSaveable { mutableStateOf<String?>(null) }
+    var wizardSession by rememberSaveable { mutableIntStateOf(0) }
+    fun openWizard(instanceId: String?) {
+        wizardSession++
+        wizard = instanceId.orEmpty()
+    }
     var desktopFullscreen by rememberSaveable { mutableStateOf(false) }
     /** Instanz, für die der Desktop-Bereich KDE Plasma automatisch starten soll. */
     var desktopLaunch by rememberSaveable { mutableStateOf<String?>(null) }
@@ -124,7 +133,6 @@ fun AetherApp(container: AppContainer) {
             container.instanceRepository,
             container.linuxRuntime,
             container.processSupervisor,
-            install = { name, user -> container.linuxManager.createAndInstall(name, user) },
             manager = container.instanceManager,
         )
     }
@@ -169,12 +177,20 @@ fun AetherApp(container: AppContainer) {
             openInstance = id
             current = Destination.INSTANCES
         },
-        onCreateInstance = {
-            openInstance = null
-            createInstance = true
-            current = Destination.INSTANCES
-        },
+        onCreateInstance = { openWizard(null) },
+        onResumeSetup = { id -> openWizard(id) },
     )
+
+    // Erster Start: Instanzen laden, unterbrochene Installationen erkennen und –
+    // solange es keine Instanz gibt – den Einrichtungsassistenten einmalig öffnen.
+    LaunchedEffect(Unit) {
+        runCatching { container.instanceRepository.load() }
+        container.linuxManager.recoverInterrupted()
+        if (!container.uiPreferences.setupWizardShown && container.instanceRepository.instances.value.isEmpty()) {
+            container.uiPreferences.markSetupWizardShown()
+            openWizard(null)
+        }
+    }
 
     @Composable
     fun InstanceDetail(id: String, onBack: (() -> Unit)?, modifier: Modifier) {
@@ -194,6 +210,7 @@ fun AetherApp(container: AppContainer) {
             onBack = onBack,
             modifier = modifier,
             onDeleted = { openInstance = null },
+            onOpenSetup = { openWizard(id) },
         )
     }
 
@@ -230,8 +247,7 @@ fun AetherApp(container: AppContainer) {
                             onOpenInstance = { openInstance = it },
                             modifier = Modifier.width(400.dp).fillMaxHeight(),
                             selectedId = selected,
-                            createRequest = createInstance,
-                            onCreateHandled = { createInstance = false },
+                            onCreateInstance = dashboardActions.onCreateInstance,
                         )
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         val detail = selected ?: dashboardState.instances.firstOrNull()?.id
@@ -244,8 +260,7 @@ fun AetherApp(container: AppContainer) {
                         instances,
                         onOpenInstance = { openInstance = it },
                         modifier = Modifier.fillMaxSize(),
-                        createRequest = createInstance,
-                        onCreateHandled = { createInstance = false },
+                        onCreateInstance = dashboardActions.onCreateInstance,
                     )
                 } else {
                     BackHandler { openInstance = null }
@@ -275,6 +290,31 @@ fun AetherApp(container: AppContainer) {
         // Erneutes Wählen von „Linux-Instanzen“ führt zur Liste zurück.
         if (d == current && d == Destination.INSTANCES) openInstance = null
         current = d
+    }
+
+    wizard?.let { target ->
+        val setupVm: SetupWizardViewModel = viewModel(key = "setup-$wizardSession-$target") {
+            SetupWizardViewModel(
+                container.linuxManager, container.compatibilityChecker, container.linuxRuntime,
+                container.paths.filesDir,
+                freeSpace = { dir -> org.aetherlinux.linux.allocatableBytes(context, dir) },
+                resumeInstanceId = target.ifEmpty { null },
+            )
+        }
+        BackHandler { wizard = null }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            SetupWizardScreen(
+                setupVm,
+                onClose = { wizard = null },
+                onFinished = { id ->
+                    wizard = null
+                    dashboard.selectInstance(id)
+                    openInstance = null
+                    current = Destination.DASHBOARD
+                },
+            )
+        }
+        return
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

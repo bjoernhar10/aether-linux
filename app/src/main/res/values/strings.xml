@@ -53,10 +53,6 @@
         <item quantity="one">%d Linux-Sitzung aktiv</item>
         <item quantity="other">%d Linux-Sitzungen aktiv</item>
     </plurals>
-    <string name="install_dialog_text">Lädt das offizielle Arch-Linux-ARM-Archiv (ca. 830 MB) über HTTPS, prüft die OpenPGP-Signatur und entpackt es (ca. 2,1 GB). Danach wird pacman eingerichtet und das System aktualisiert.</string>
-    <string name="install_name">Name</string>
-    <string name="install_user">Linux-Benutzer (optional, für makepkg/AUR)</string>
-    <string name="install_start">Installieren</string>
     <string name="cancel">Abbrechen</string>
     <string name="back">Zurück</string>
     <string name="instance_terminal_root">Terminal (root)</string>

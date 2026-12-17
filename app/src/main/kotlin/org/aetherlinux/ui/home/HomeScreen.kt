@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import org.aetherlinux.instance.Instance
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +37,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import java.text.DateFormat
 import java.util.Date
@@ -72,18 +69,10 @@ fun InstancesScreen(
     onOpenInstance: (String) -> Unit,
     modifier: Modifier = Modifier,
     selectedId: String? = null,
-    /** Vom Dashboard angefordert: Dialog „Neue Instanz“ sofort öffnen. */
-    createRequest: Boolean = false,
-    onCreateHandled: () -> Unit = {},
+    /** Öffnet den Einrichtungsassistenten (ADR-038). */
+    onCreateInstance: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showInstall by remember { mutableStateOf(false) }
-    LaunchedEffect(createRequest) {
-        if (createRequest) {
-            showInstall = true
-            onCreateHandled()
-        }
-    }
     var importConfirm by remember { mutableStateOf<Pair<Uri, BackupManifest>?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -108,7 +97,7 @@ fun InstancesScreen(
         }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Button(onClick = { showInstall = true }) {
+                Button(onClick = onCreateInstance) {
                     Icon(AetherIcons.FolderAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(Spacing.s))
                     Text("Neue Instanz")
@@ -149,45 +138,6 @@ fun InstancesScreen(
                 )
             }
         }
-    }
-
-    if (showInstall) {
-        var name by remember { mutableStateOf("Arch Linux ARM") }
-        var user by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showInstall = false },
-            title = { Text("Neue Instanz") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Distribution", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Distributions.ALL.forEach { d ->
-                            FilterChip(
-                                selected = d == Distributions.ARCH_LINUX_ARM,
-                                onClick = {},
-                                enabled = d.installable,
-                                label = { Text(if (d.installable) d.displayName else "${d.displayName} (geplant)") },
-                            )
-                        }
-                    }
-                    Text(
-                        "Debian, Ubuntu, Fedora und Alpine Linux sind vorbereitet (Erkennung, Paketverwaltung), " +
-                            "aber noch nicht installierbar.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(stringResource(R.string.install_dialog_text))
-                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.install_name)) }, singleLine = true)
-                    OutlinedTextField(user, { user = it.lowercase().trim() }, label = { Text(stringResource(R.string.install_user)) }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showInstall = false
-                    viewModel.createInstance(name, user) { onOpenInstance(it.id) }
-                }) { Text(stringResource(R.string.install_start)) }
-            },
-            dismissButton = { TextButton(onClick = { showInstall = false }) { Text(stringResource(R.string.cancel)) } },
-        )
     }
 
     importConfirm?.let { (uri, m) ->

@@ -115,6 +115,16 @@ Fenster verschieben flüssig bei 1920×1200, Tastatur/Maus/Touch vollständig, S
 und Touchpad bedienbar; alle Bereiche ohne abgeschnittene Inhalte; Strg+Alt+1…6 funktioniert
 auch im Terminal und im Desktop.
 
+## Einrichtungsassistent 🔶 (Code fertig, Pipeline auf dem Host mit echtem Arch Linux ARM geprüft; Gerät offen)
+
+- 15 Schritte, drei Profile, Speicherbedarf aus den Paketdatenbanken mit Nachmessung im Gast
+  (ADR-038/039)
+- Persistenter Stand (`setup.json`, `setup.log`): Abbrechen, Wiederholen, Fortsetzen, Zurücksetzen;
+  eine unvollständige Installation wird nie als bereit angezeigt
+
+**Gate Setup:** Auf dem Tablet jedes Profil frisch installiert; Abbruch und Fortsetzen während
+Download und Paketinstallation; Neustart der App mitten in der Installation (O-51).
+
 ## Phase 6 – Integration & Leistung
 
 - ~~Audio, Zwischenablage~~ (Desktop: erledigt in Phase 5), Benachrichtigungen

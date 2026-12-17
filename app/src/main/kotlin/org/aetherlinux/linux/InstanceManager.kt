@@ -623,15 +623,7 @@ class InstanceManager(
             instance.id to runCatching { processes.scan(paths.rootfsDir(instance.id)).processes }.getOrDefault(emptyList())
         }
 
-    /**
-     * Für die App verfügbarer Speicher inklusive Cache, den das System bei
-     * Bedarf freigeben kann (StorageManager); Rückfall auf `usableSpace`.
-     */
-    @android.annotation.SuppressLint("UsableSpace")
-    private fun freeBytes(dir: File): Long = runCatching {
-        val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
-        storage.getAllocatableBytes(storage.getUuidForPath(dir.apply { mkdirs() }))
-    }.getOrElse { dir.usableSpace }
+    private fun freeBytes(dir: File): Long = allocatableBytes(context, dir)
 
     private fun post(id: String, message: String) = _messages.update { it + (id to message) }
 

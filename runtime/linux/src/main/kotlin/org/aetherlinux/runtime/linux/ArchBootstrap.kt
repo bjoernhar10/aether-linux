@@ -35,16 +35,7 @@ class ArchBootstrap(private val environment: LinuxEnvironment) {
         data class Failed(val step: Step, val result: ProcessResult) : Event
     }
 
-    fun steps(options: Options): List<Step> = buildList {
-        add(Step("keyring-init", "pacman-Schlüsselbund initialisieren", "pacman-key --init", 15.minutes))
-        add(Step("keyring-populate", "Schlüssel von Arch Linux ARM einspielen", "pacman-key --populate archlinuxarm", 15.minutes))
-        if (options.removeKernelPackages) add(Step("remove-kernel", "Kernel- und Firmware-Pakete entfernen", REMOVE_KERNEL_SCRIPT, 30.minutes))
-        if (options.fullUpgrade) add(Step("upgrade", "System aktualisieren (pacman -Syu)", "pacman -Syu --noconfirm", 3.hours))
-        options.userName?.let { name ->
-            add(Step("user", "Benutzer '$name' anlegen", GuestUsers.createUserScript(name), 5.minutes))
-        }
-        add(Step("done", "Einrichtung abschließen", "mkdir -p /var/lib/aether && date -u +%FT%TZ > $MARKER", 1.minutes))
-    }
+    fun steps(options: Options): List<Step> = stepsFor(options)
 
     fun run(options: Options = Options()): Flow<Event> = flow {
         val steps = steps(options)
@@ -73,6 +64,20 @@ class ArchBootstrap(private val environment: LinuxEnvironment) {
 
     companion object {
         const val MARKER = "/var/lib/aether/bootstrap-done"
+
+        /** Schreibt den Abschlussmarker der Einrichtung. */
+        const val FINISH_SCRIPT = "mkdir -p /var/lib/aether && date -u +%FT%TZ > $MARKER"
+
+        fun stepsFor(options: Options): List<Step> = buildList {
+            add(Step("keyring-init", "pacman-Schlüsselbund initialisieren", "pacman-key --init", 15.minutes))
+            add(Step("keyring-populate", "Schlüssel von Arch Linux ARM einspielen", "pacman-key --populate archlinuxarm", 15.minutes))
+            if (options.removeKernelPackages) add(Step("remove-kernel", "Kernel- und Firmware-Pakete entfernen", REMOVE_KERNEL_SCRIPT, 30.minutes))
+            if (options.fullUpgrade) add(Step("upgrade", "System aktualisieren (pacman -Syu)", "pacman -Syu --noconfirm", 3.hours))
+            options.userName?.let { name ->
+                add(Step("user", "Benutzer '$name' anlegen", GuestUsers.createUserScript(name), 5.minutes))
+            }
+            add(Step("done", "Einrichtung abschließen", FINISH_SCRIPT, 1.minutes))
+        }
 
         /**
          * Entfernt nur Pakete, die tatsächlich installiert sind. `-dd`, weil

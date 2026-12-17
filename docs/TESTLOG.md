@@ -528,3 +528,65 @@ behoben.
 | Debian, Ubuntu, Fedora, Alpine | bewusst nur vorbereitet (ADR-033), nicht installierbar |
 | Oberfläche auf dem Tablet (OLED, Split-Screen unter Fire OS, Tastatur-Hülle, Touchpad) | kein Gerät – O-48 |
 | SAF-Import/-Export der Dateiverwaltung | kein Gerät – O-41/O-48; Stream-Logik im Host-Test geprüft |
+
+## Einrichtungsassistent (ADR-038/039)
+
+### T-38 Einrichtungs-Pipeline gegen echtes Arch Linux ARM (Host + qemu-user)
+
+`SetupPipelineEndToEndTest` (`-Paether.e2e.profile=desktop`, vorhandene Instanz aus T-35):
+
+- Alle Stufen liefen echt:
+  - pacman-Einrichtung: Keyring, Kernelpakete, `pacman -Syu` („nothing to do“)
+  - Messung im Gast: 15 fehlende Pakete, 9,3 MB Download, 58,6 MB installiert
+  - Installation der Profilpakete und des Benutzers `aether`
+  - Überprüfung, Abschlussmarker
+- Ergebnis: `COMPLETED` nach 49 s mit 50 Fortschrittsereignissen.
+- Alle 8 Prüfungen bestanden:
+  - aarch64, `ID=archarm`, pacman 7.1.0, 445 Schlüssel-UIDs
+  - 36 Profilpakete vollständig
+  - git, Python 3.14, Node 26, GCC 16, rustc und cargo 1.100, OpenSSH 10.6, Neovim 0.13, tmux 3.8a
+  - `Xvnc`, `openbox`, `tint2`, `dbus-daemon`, `dolphin`, `konsole`, `kate`, `systemsettings`
+  - Schreibtest, Benutzer
+- **Gefundener Fehler:** Beim Streaming enthält das Endergebnis von `JvmProcessRunner` keine
+  Ausgabe. Die Messung schlug deshalb zunächst fehl („Paketgrößen konnten nicht ermittelt werden:
+  OK“). Die Pipeline sammelt die Ausgabe jetzt selbst. Der Unit-Test-Fake verhält sich jetzt wie der
+  echte Runner, damit der Fehler dort nicht mehr verdeckt wird.
+- **Speicherschätzung**, validiert an derselben Instanz (684 Pakete, Dev + Terminal + Desktop):
+  - pacman-Datenbank: 4167 MiB „Installed Size“
+  - `du` ohne Cache: 4,6 GiB, also Faktor ≈ 1,15 (ADR-039)
+
+### T-39 Build, Unit-Tests, UI-Tests, Lint
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → erfolgreich.
+
+- 375 Tests, 9 übersprungen (E2E ohne `-Paether.e2e.dir`), 0 Fehler.
+- Neu: 11 `SetupPipelineTest`:
+  - vollständiger Lauf
+  - fehlgeschlagene Überprüfung bleibt unvollständig
+  - Fortsetzen überspringt Erledigtes
+  - neues RootFS verwirft alte Gast-Schritte
+  - Downloadfehler wird der richtigen Stufe zugeordnet
+  - Speichermangel stoppt vor pacman
+  - Abbruch speichert `CANCELLED`
+  - pacman-Fortschritt, Messung, Geschwindigkeit, Gewichtung
+- Neu: 5 `ProfileSizesTest`:
+  - Paketlisten stimmen in Kotlin, Ressource und Werkzeug überein
+  - Formel der Schätzung
+  - keine Plasma-Shell im Desktop-Profil
+  - atomarer Store und Kürzung des Protokolls
+- Neu: 9 `SetupWizardUiTest` (1280×800, 1100×760, 700×900, 400×860 dp) und 1 Ablauf im
+  App-Gerüst: der Assistent öffnet sich beim ersten Start genau einmal und ist über das Dashboard
+  wieder erreichbar.
+- Lint: keine neuen Warnungen. `UsableSpace` ist behoben: Freier Speicher kommt von
+  `StorageManager.getAllocatableBytes`.
+- Sichtprüfung der Bildschirmfotos. Behoben: Auf dem Telefon wurde der Schritt-Titel von
+  „Im Hintergrund fortsetzen“ abgeschnitten; der Titel steht jetzt in einer eigenen Zeile. Ein
+  Eingabefehler erschien doppelt (am Feld und in der Leiste); die Leiste nennt jetzt nur den Grund.
+
+### Nicht durchgeführt (mit Grund)
+
+| Test | Grund |
+|---|---|
+| Frische Installation aller drei Profile über den Assistenten auf dem Tablet | kein Gerät – O-51 |
+| Frischer Host-Lauf inklusive Download (Stufen 9–11) über die neue Pipeline | Download, Signatur und Entpacken sind dieselbe `RootfsInstaller`-Kette wie in T-35; die Pipeline-Abbildung ist im Unit-Test geprüft. Ein Neulauf (~830 MB) wurde nicht wiederholt |
+| App-Neustart während einer echten Installation | nur als Unit-Logik (`recoverInterrupted`, `INTERRUPTED`) und UI-Zustand geprüft – O-51 |

@@ -15,6 +15,7 @@ import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.linux.AndroidHostEnvironment
 import org.aetherlinux.linux.InstanceManager
 import org.aetherlinux.linux.LinuxManager
+import org.aetherlinux.linux.allocatableBytes
 import org.aetherlinux.runtime.api.ProcessRunner
 import org.aetherlinux.runtime.nativeprobe.NativeProbeRunner
 import org.aetherlinux.runtime.nativeprobe.ProbeExecutor
@@ -110,6 +111,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             host = AndroidHostEnvironment(appContext),
             scope = applicationScope,
             foreground = foregroundTracker,
+            freeSpace = { dir -> allocatableBytes(appContext, dir) },
         )
     }
 

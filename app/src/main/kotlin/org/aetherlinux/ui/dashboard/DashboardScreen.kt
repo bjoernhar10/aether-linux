@@ -77,6 +77,8 @@ class DashboardActions(
     val onOpenFiles: () -> Unit = {},
     val onOpenInstance: (String) -> Unit = {},
     val onCreateInstance: () -> Unit = {},
+    /** Unvollständige Installation im Assistenten fortsetzen. */
+    val onResumeSetup: (String) -> Unit = {},
 )
 
 @Composable
@@ -116,7 +118,7 @@ fun DashboardContent(state: DashboardUiState, actions: DashboardActions, modifie
                     EmptyState(
                         AetherIcons.Instances,
                         "Noch keine Linux-Instanz",
-                        "Lege eine Instanz an. Arch Linux ARM wird aus der offiziellen Quelle geladen und geprüft.",
+                        "Der Einrichtungsassistent prüft das Gerät und installiert Arch Linux ARM aus der offiziellen Quelle – ohne Terminal-Befehle.",
                         action = { Button(onClick = actions.onCreateInstance) { Text("Instanz anlegen") } },
                     )
                 }
@@ -241,7 +243,10 @@ private fun ActiveInstancePanel(active: InstanceSummary, state: DashboardUiState
             active.setupFraction?.let { Meter(it) }
         }
         if (active.state == InstanceState.BROKEN) {
-            InlineMessage(active.lastError ?: "Die Installation ist unvollständig.")
+            InlineMessage(
+                active.lastError ?: "Die Installation ist unvollständig.",
+                action = { TextButton(onClick = { actions.onResumeSetup(active.id) }) { Text("Assistent öffnen") } },
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             val ready = active.state == InstanceState.READY && !active.busy
