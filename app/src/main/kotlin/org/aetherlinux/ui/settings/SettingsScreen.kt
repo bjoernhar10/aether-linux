@@ -239,6 +239,16 @@ fun AboutContent(versionName: String, modifier: Modifier = Modifier) {
             Text(stringResource(R.string.about_phase), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Panel(Modifier.fillMaxWidth()) {
+            SectionLabel("Drittanbieter-Komponenten")
+            THIRD_PARTY_COMPONENTS.forEach { (name, license) -> KeyValue(name, license) }
+            Text(
+                "Lizenztexte liegen der App bei (assets/licenses). Quelltext und vollständige Liste: THIRD_PARTY_LICENSES.md im " +
+                    "Quellrepository. Als Ganzes wird die App unter GPL-3.0 verbreitet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Panel(Modifier.fillMaxWidth()) {
             SectionLabel("Berechtigungen")
             if (permissions.isEmpty()) {
                 Text("Keine", style = MaterialTheme.typography.bodyMedium)
@@ -252,6 +262,18 @@ fun AboutContent(versionName: String, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** In der APK enthaltene Fremdkomponenten (Details: THIRD_PARTY_LICENSES.md). */
+internal val THIRD_PARTY_COMPONENTS = listOf(
+    "PRoot (Termux-Fork)" to "GPL-2.0-or-later",
+    "talloc" to "LGPL-3.0-or-later",
+    "Termux terminal-emulator/-view" to "GPL-3.0-only, Teile Apache-2.0",
+    "JetBrains Mono Nerd Font" to "OFL-1.1",
+    "AndroidX, Jetpack Compose" to "Apache-2.0",
+    "Kotlin, kotlinx.coroutines/serialization" to "Apache-2.0",
+    "Apache Commons Compress/IO/Codec/Lang" to "Apache-2.0",
+    "Bouncy Castle (bcprov, bcpg, bcutil)" to "MIT (Bouncy Castle Licence)",
+)
 
 internal fun permissionPurpose(permission: String): String = when (permission.substringAfterLast('.')) {
     "INTERNET" -> "Herunterladen des Root-Dateisystems und von Paketen (pacman)."

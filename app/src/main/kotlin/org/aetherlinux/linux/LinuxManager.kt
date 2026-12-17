@@ -109,6 +109,7 @@ class LinuxManager(
             hostname = config.hostname,
             nameserverOverride = config.dnsServers,
             launchGuard = { check(id !in locks) { "Instanz ist gesperrt: Sicherung oder Wiederherstellung läuft" } },
+            lanServers = config.lanServers,
         )
     }
 

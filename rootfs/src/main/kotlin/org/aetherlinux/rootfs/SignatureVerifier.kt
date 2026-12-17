@@ -69,6 +69,8 @@ class OpenPgpSignatureVerifier(armoredKey: InputStream, expectedFingerprint: Str
     }
 
     private fun readSignature(file: File): PGPSignature {
+        // Eine abgelöste Signatur ist wenige hundert Byte groß; nie große Dateien in den Speicher lesen.
+        if (file.length() > MAX_SIGNATURE_BYTES) throw SignatureException("signature file too large: ${file.length()} bytes")
         val raw = file.readBytes()
         val stream: InputStream = if (raw.startsWith("-----BEGIN".toByteArray())) {
             ArmoredInputStream(raw.inputStream())
@@ -88,6 +90,7 @@ class OpenPgpSignatureVerifier(armoredKey: InputStream, expectedFingerprint: Str
     companion object {
         private const val BUFFER = 64 * 1024
         private const val REPORT_STEP = 4L * 1024 * 1024
+        internal const val MAX_SIGNATURE_BYTES = 64L * 1024
         // MD5 (1), SHA-1 (2), RIPEMD-160 (3) gelten als ungeeignet für neue Signaturen.
         private val WEAK_HASHES = setOf(1, 2, 3)
 

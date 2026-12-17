@@ -189,6 +189,7 @@ fun InstanceScreen(
                     InfoLine("Quelle", instance.sourceId)
                     InfoLine("Angelegt", DateFormat.getDateTimeInstance().format(Date(instance.createdAtMillis)))
                     InfoLine("Hostname", instance.config.hostname)
+                    InfoLine("Gast-Server", if (instance.config.lanServers) "im lokalen Netz erreichbar" else "nur lokal (127.0.0.1)")
                     InfoLine("Status", statusLabel(activity.status))
                     InfoLine(
                         "Speicher (RAM)",

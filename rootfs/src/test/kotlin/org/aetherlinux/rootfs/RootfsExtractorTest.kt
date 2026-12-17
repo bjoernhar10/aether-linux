@@ -106,6 +106,17 @@ class RootfsExtractorTest {
     }
 
     @Test
+    fun `file entry replaces a symlink instead of writing through it`() = runTest {
+        val outside = tmp.newFile("victim")
+        outside.writeText("original")
+        val stats = RootfsExtractor().extract(archive(E.Sym("./link", outside.absolutePath), E.Reg("./link", "neu")), out)
+        assertEquals("original", outside.readText())
+        assertFalse(Files.isSymbolicLink(File(out, "link").toPath()))
+        assertEquals("neu", File(out, "link").readText())
+        assertTrue(stats.rejected.isEmpty())
+    }
+
+    @Test
     fun `relative symlink escaping the rootfs is rejected`() = runTest {
         val stats = RootfsExtractor().extract(archive(E.Sym("./a/b", "../../../etc")), out)
         assertFalse(Files.exists(File(out, "a/b").toPath(), LinkOption.NOFOLLOW_LINKS))

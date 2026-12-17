@@ -2,11 +2,16 @@ package org.aetherlinux.ui.instance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -16,7 +21,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -51,6 +58,7 @@ fun ConfigDialog(current: InstanceConfig, onDismiss: () -> Unit, onSave: (Instan
     var env by remember { mutableStateOf(current.environment.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
     var autostart by remember { mutableStateOf(current.autostart) }
     var autostartUser by remember { mutableStateOf(current.autostartUser.orEmpty()) }
+    var lanServers by remember { mutableStateOf(current.lanServers) }
     var errors by remember { mutableStateOf<List<String>>(emptyList()) }
 
     AlertDialog(
@@ -79,6 +87,24 @@ fun ConfigDialog(current: InstanceConfig, onDismiss: () -> Unit, onSave: (Instan
                     autostartUser, { autostartUser = it.trim() }, label = { Text("Autostart-Benutzer (leer = Standardbenutzer)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    Modifier.fillMaxWidth().toggleable(value = lanServers, role = Role.Checkbox, onValueChange = { lanServers = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = lanServers, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Server im lokalen Netz erreichbar machen")
+                }
+                Text(
+                    if (lanServers) {
+                        "Achtung: Server im Gast (z. B. Webserver, SSH) sind dann für alle Geräte im selben Netz erreichbar. " +
+                            "Nur in vertrauenswürdigen Netzen und mit eigener Authentifizierung verwenden."
+                    } else {
+                        "Standard: Server im Gast sind nur auf diesem Gerät (127.0.0.1) erreichbar."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (lanServers) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(
                     "Wirksam ab dem nächsten Start eines Terminals, Desktops oder der Instanz. Der Kernel-Hostname (uname -n) " +
                         "bleibt der von Android; geändert werden /etc/hostname, /etc/hosts und \$HOSTNAME.",
@@ -102,6 +128,7 @@ fun ConfigDialog(current: InstanceConfig, onDismiss: () -> Unit, onSave: (Instan
                     environment = parsed.first,
                     autostart = autostart.replace("\r", ""),
                     autostartUser = autostartUser.ifEmpty { null },
+                    lanServers = lanServers,
                 )
                 onSave(config) { errors = it }
             }) { Text("Speichern") }

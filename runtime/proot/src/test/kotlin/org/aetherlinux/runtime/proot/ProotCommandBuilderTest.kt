@@ -111,4 +111,23 @@ class ProotCommandBuilderTest {
         assert(args.indexOf("--loopback-bind") < args.indexOf("/usr/bin/env"))
         assertEquals(0, ProotCommandBuilder.build(config, rootfs, GuestCommand(listOf("/usr/bin/true"))).arguments.count { it == "--loopback-bind" })
     }
+
+    @Test
+    fun environmentNamesThatEnvCouldMisreadAreRejected() {
+        for (key in listOf("-S", "A=B", "", "1ABC", "A B", "--chdir")) {
+            val command = GuestCommand(listOf("/usr/bin/true"), environment = mapOf(key to "x"))
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { ProotCommandBuilder.build(config, rootfs, command) }
+        }
+        val nul = GuestCommand(listOf("/usr/bin/true"), environment = mapOf("OK" to "a\u0000b"))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { ProotCommandBuilder.build(config, rootfs, nul) }
+        val ok = GuestCommand(listOf("/usr/bin/true"), environment = mapOf("https_proxy" to "http://x:1", "_A1" to "v=w"))
+        assertTrue(ProotCommandBuilder.build(config, rootfs, ok).arguments.contains("_A1=v=w"))
+    }
+
+    @Test
+    fun guestProgramContainingEqualsIsRejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ProotCommandBuilder.build(config, rootfs, GuestCommand(listOf("EVIL=1", "/bin/sh")))
+        }
+    }
 }

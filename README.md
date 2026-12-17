@@ -157,6 +157,8 @@ Kindprozesse laufen (Phantom-Prozess-Limit, O-01).
 | [docs/TESTLOG.md](docs/TESTLOG.md) | Tatsächlich durchgeführte Tests mit Ergebnissen |
 | [tools/probe/README.md](tools/probe/README.md) | Machbarkeits-Sonde für das Zielgerät |
 | [tools/runtime-e2e/README.md](tools/runtime-e2e/README.md) | Ende-zu-Ende-Test der Runtime auf einem Linux-Host |
+| [SECURITY.md](SECURITY.md) | Sicherheitsmodell, Befunde der Sicherheitsüberprüfung, verbleibende Risiken, Meldeweg |
+| [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Alle Fremdkomponenten der APK mit Lizenz und Verträglichkeit |
 | [third_party/README.md](third_party/README.md) | PRoot, talloc, Termux-Terminal, Nerd Font: Herkunft, Lizenzen, eigene Patches |
 
 ## Repository-Struktur
@@ -209,11 +211,20 @@ tools/runtime-e2e/run-host-e2e.sh /pfad/arbeitsverzeichnis [--devtools] [--termi
 Berechtigungen (ADR-026): `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
 `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`. Netzwerkzugriffe gibt es nur
 auf Nutzeraktion (Installation) bzw. durch Programme im Gast (pacman, git …). Die App
-enthält keine Analyse-, Werbe- oder Crash-Reporting-Bibliotheken.
+enthält keine Analyse-, Werbe- oder Crash-Reporting-Bibliotheken. Server im Gast sind
+standardmäßig nur über `127.0.0.1` erreichbar; der Desktop hat gar keinen Netzwerk-Port.
+
+**Sicherheit:** PRoot ist **keine** Sandbox – Linux-Programme haben die Rechte der App.
+Bedrohungsmodell, Schutzmaßnahmen, Befunde der Sicherheitsüberprüfung und verbleibende Risiken:
+[SECURITY.md](SECURITY.md). Schwachstellen bitte vertraulich über GitHub („Report a
+vulnerability“) melden.
 
 ## Lizenz
 
 GNU General Public License v3.0 oder später – siehe [LICENSE](LICENSE).
 Enthaltene Fremdkomponenten: PRoot (GPL-2.0-or-later), talloc (LGPL-3.0-or-later),
-BouncyCastle (MIT-artig), Apache Commons Compress (Apache-2.0) – siehe
-[third_party/README.md](third_party/README.md) und ADR-001.
+Termux terminal-emulator/-view (GPL-3.0-only, Teile Apache-2.0), JetBrains Mono Nerd Font
+(OFL-1.1), AndroidX/Compose/Kotlin und Apache Commons (Apache-2.0), Bouncy Castle (MIT) –
+vollständige Liste in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), Herkunft und Patches in
+[third_party/README.md](third_party/README.md), siehe auch ADR-001. Wegen der GPL-3.0-only-Teile
+wird die App als Ganzes unter GPL-3.0 verbreitet.

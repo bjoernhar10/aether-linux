@@ -1,6 +1,5 @@
 package org.aetherlinux.ui.terminal
 
-import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -9,6 +8,7 @@ import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import org.aetherlinux.engine.terminal.HardwareKeyboard
 import org.aetherlinux.engine.terminal.TerminalAction
+import org.aetherlinux.engine.terminal.TerminalLog
 import org.aetherlinux.engine.terminal.TerminalShortcuts
 
 /** Was die Terminal-Ansicht von ihrer Umgebung (Bildschirm, Sitzungsverwaltung) braucht. */
@@ -114,15 +114,11 @@ class AetherTerminalViewClient(
 
     override fun onEmulatorSet() = Unit
 
-    override fun logError(tag: String?, message: String?) { Log.e(tag ?: TAG, message.orEmpty()) }
-    override fun logWarn(tag: String?, message: String?) { Log.w(tag ?: TAG, message.orEmpty()) }
+    override fun logError(tag: String?, message: String?) { TerminalLog.error(tag, message) }
+    override fun logWarn(tag: String?, message: String?) { TerminalLog.warn(tag, message) }
     override fun logInfo(tag: String?, message: String?) = Unit
     override fun logDebug(tag: String?, message: String?) = Unit
     override fun logVerbose(tag: String?, message: String?) = Unit
-    override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag ?: TAG, message, e) }
-    override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag ?: TAG, "error", e) }
-
-    private companion object {
-        const val TAG = "AetherTerminalView"
-    }
+    override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { TerminalLog.error(tag, message, e) }
+    override fun logStackTrace(tag: String?, e: Exception?) { TerminalLog.error(tag, "error", e) }
 }

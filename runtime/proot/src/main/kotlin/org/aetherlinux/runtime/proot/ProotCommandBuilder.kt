@@ -18,18 +18,28 @@ object ProotCommandBuilder {
         "TMPDIR" to "/tmp",
     )
 
+    /** Zulässige Variablennamen (POSIX). Alles andere könnte `env` als Option oder Befehl deuten. */
+    val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
     fun guestEnvironment(command: GuestCommand): Map<String, String> {
         val user = command.user
-        return BASE_GUEST_ENVIRONMENT + mapOf(
+        val environment = BASE_GUEST_ENVIRONMENT + mapOf(
             "HOME" to user.home,
             "USER" to user.name,
             "LOGNAME" to user.name,
             "SHELL" to user.shell,
         ) + command.environment
+        environment.forEach { (key, value) ->
+            require(ENV_NAME.matches(key)) { "invalid guest environment name: ${key.take(64)}" }
+            require('\u0000' !in value) { "NUL in guest environment value of $key" }
+        }
+        return environment
     }
 
     fun build(config: ProotConfig, rootfs: File, command: GuestCommand): LaunchSpec {
         require(rootfs.isAbsolute) { "rootfs must be absolute" }
+        // env(1) würde ein erstes Argument mit '=' als Variablenzuweisung statt als Programm deuten.
+        require('=' !in command.argv.first()) { "guest program must not contain '='" }
         val user = command.user
         val args = buildList {
             add("--rootfs=${rootfs.path}")

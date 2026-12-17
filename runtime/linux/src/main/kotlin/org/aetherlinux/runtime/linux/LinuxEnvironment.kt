@@ -44,6 +44,12 @@ class LinuxEnvironment(
     private val nameserverOverride: List<String> = emptyList(),
     /** Wird vor jedem Prozessstart aufgerufen; wirft, wenn die Instanz gesperrt ist (Sicherung/Wiederherstellung). */
     private val launchGuard: () -> Unit = {},
+    /**
+     * `false` (Standard): Jeder Prozessbaum läuft mit `--loopback-bind`, Server im
+     * Gast sind nur über 127.0.0.1/::1 erreichbar, nie aus dem lokalen Netz.
+     * `true` nur nach ausdrücklicher Freigabe in der Instanzkonfiguration.
+     */
+    private val lanServers: Boolean = false,
 ) {
     val files: GuestFiles get() = GuestFiles(rootfs)
 
@@ -51,7 +57,8 @@ class LinuxEnvironment(
      * Bereitet eine Sitzung vor und liefert den Host-Prozess für [command].
      * [sessionBindings]: zusätzliche Bind-Mounts nur für diesen Prozess
      * (z. B. das Display-Verzeichnis der Desktop-Sitzung). [loopbackOnly]:
-     * alle Netzwerk-Server dieses Prozessbaums nur an Loopback binden.
+     * alle Netzwerk-Server dieses Prozessbaums nur an Loopback binden – auch
+     * wenn die Instanz Server im lokalen Netz erlaubt ([lanServers]).
      */
     fun launchSpec(
         command: GuestCommand,
@@ -65,7 +72,7 @@ class LinuxEnvironment(
         configurator.refreshHelpers(files)
         val bindings = GuestBindings(stateDirectory).prepare(host.facts()) + extraBindings + sessionBindings
         val effective = command.copy(environment = extraEnvironment + command.environment)
-        return runtime.withBindings(bindings).withLoopbackBind(loopbackOnly).prepare(rootfs, effective).copy(timeout = timeout)
+        return runtime.withBindings(bindings).withLoopbackBind(loopbackOnly || !lanServers).prepare(rootfs, effective).copy(timeout = timeout)
     }
 
     suspend fun run(

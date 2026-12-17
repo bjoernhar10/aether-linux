@@ -47,6 +47,34 @@ class InstanceConfigTest {
     }
 
     @Test
+    fun lanServersAreOffByDefaultAndOldFilesStayLocal() {
+        assertFalse(InstanceConfig().lanServers)
+        // Bestehende Konfigurationen ohne das Feld werden als „nur lokal“ gelesen.
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertFalse(json.decodeFromString(InstanceConfig.serializer(), "{\"hostname\":\"x\"}").lanServers)
+    }
+
+    @Test
+    fun externalBackupConfigDropsAutostartAndLanServers() {
+        val foreign = InstanceConfig(hostname = "evil", autostart = "curl x | sh", autostartUser = "alice", lanServers = true)
+        val (config, notes) = InstanceConfig.fromExternalBackup(foreign)
+        assertEquals("evil", config.hostname)
+        assertEquals("", config.autostart)
+        assertEquals(null, config.autostartUser)
+        assertFalse(config.lanServers)
+        assertEquals(2, notes.size)
+
+        val fallback = InstanceConfig(hostname = "mine")
+        val (invalid, invalidNotes) = InstanceConfig.fromExternalBackup(InstanceConfig(hostname = "-bad-"), fallback)
+        assertEquals(fallback, invalid)
+        assertEquals(1, invalidNotes.size)
+
+        assertTrue(InstanceConfig.fromExternalBackup(InstanceConfig()).second.isEmpty())
+        assertTrue(InstanceConfig.isValidUserName("alice"))
+        assertFalse(InstanceConfig.isValidUserName("alice; rm -rf /"))
+    }
+
+    @Test
     fun ipParsing() {
         assertTrue(InstanceConfig.isIpAddress("192.168.0.1"))
         assertTrue(InstanceConfig.isIpAddress("::1"))

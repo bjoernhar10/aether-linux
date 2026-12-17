@@ -166,13 +166,13 @@ class GuestTerminalSession(
 
         override fun getTerminalCursorStyle(): Int? = null
 
-        override fun logError(tag: String?, message: String?) { Log.e(tag ?: TAG, message.orEmpty()) }
-        override fun logWarn(tag: String?, message: String?) { Log.w(tag ?: TAG, message.orEmpty()) }
-        override fun logInfo(tag: String?, message: String?) { Log.i(tag ?: TAG, message.orEmpty()) }
+        override fun logError(tag: String?, message: String?) { TerminalLog.error(tag, message) }
+        override fun logWarn(tag: String?, message: String?) { TerminalLog.warn(tag, message) }
+        override fun logInfo(tag: String?, message: String?) {}
         override fun logDebug(tag: String?, message: String?) {}
         override fun logVerbose(tag: String?, message: String?) {}
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag ?: TAG, message, e) }
-        override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag ?: TAG, "error", e) }
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { TerminalLog.error(tag, message, e) }
+        override fun logStackTrace(tag: String?, e: Exception?) { TerminalLog.error(tag, "error", e) }
         override fun hasLogLevelDebug(): Boolean = false
         override fun hasLogLevelVerbose(): Boolean = false
     }

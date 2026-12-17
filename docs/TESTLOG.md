@@ -590,3 +590,68 @@ behoben.
 | Frische Installation aller drei Profile über den Assistenten auf dem Tablet | kein Gerät – O-51 |
 | Frischer Host-Lauf inklusive Download (Stufen 9–11) über die neue Pipeline | Download, Signatur und Entpacken sind dieselbe `RootfsInstaller`-Kette wie in T-35; die Pipeline-Abbildung ist im Unit-Test geprüft. Ein Neulauf (~830 MB) wurde nicht wiederholt |
 | App-Neustart während einer echten Installation | nur als Unit-Logik (`recoverInterrupted`, `INTERRUPTED`) und UI-Zustand geprüft – O-51 |
+
+## Sicherheitsüberprüfung (ADR-040, SECURITY.md)
+
+### T-40 Sicherheitskorrekturen gegen echtes PRoot (Host + qemu-user)
+
+PRoot wurde für den Host mit den Patches aus `third_party/` neu gebaut (`runtime/prootnative`,
+CMake). Grund: Die vorhandene Host-Version kannte `--loopback-bind` noch nicht. Der erste Lauf
+brach deshalb mit „unknown option '--loopback-bind'“ ab; das war ein Fehler der Testumgebung,
+nicht der App.
+
+- `SetupPipelineEndToEndTest` (Desktop-Profil, vorhandene Instanz) mit `--loopback-bind` als
+  neuem Standard → `COMPLETED` nach 14 s, alle 8 Prüfungen bestanden (pacman-Keyring,
+  Paketinstallation, Werkzeuge, Benutzer).
+- Ausgehende Verbindungen unter `--loopback-bind`: `pacman -Sy` lud core, extra, alarm und aur
+  erfolgreich (Exit 0).
+- Ein Server, der `0.0.0.0` anfordert (`python3 -m http.server 8765 --bind 0.0.0.0`), lauscht
+  laut `/proc/net/tcp` auf `0100007F:223D` (127.0.0.1:8765), Zustand `0A` (LISTEN).
+- AUR-Hilfsskript (aus `AurSupport.GUEST_BUILD_SCRIPT` extrahiert, mit pacman-Attrappe):
+  `install-deps` mit den Abhängigkeiten `glibc`, `--config=/tmp/evil` und `foo-bar` →
+  pacman erhält `-S --needed --noconfirm --asdeps -- glibc foo-bar`. Die Option wird verworfen
+  und gemeldet. `bash -n` meldet keinen Syntaxfehler.
+
+### T-41 Build, Unit-Tests, Lint, APK-Prüfung
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → erfolgreich.
+
+- 388 Tests, 9 übersprungen (E2E ohne `-Paether.e2e.dir`), 0 Fehler. Neu (13):
+  - `RootfsExtractorTest`: Datei ersetzt Symlink statt hindurchzuschreiben
+  - `SignatureVerifierTest`: übergroße Signaturdatei wird vor dem Lesen abgelehnt
+  - `BackupRoundTripTest.manifestLimitsAreEnforcedWhileWriting`: mehr Daten oder Einträge als
+    im Manifest → Abbruch, kein Ziel bleibt zurück; gilt auch für `verify`
+  - `InstanceConfigTest` (2): LAN-Freigabe standardmäßig aus, auch beim Lesen alter
+    Konfigurationen; externe Sicherung ohne Autostart und LAN-Freigabe; ungültige Konfiguration
+    wird durch die Ersatzwerte ersetzt
+  - `ProotCommandBuilderTest` (2): Variablennamen wie `-S`, `A=B`, `--chdir` und NUL-Werte werden
+    abgelehnt; Programm mit `=` wird abgelehnt
+  - `LinuxEnvironmentTest` (2): `--loopback-bind` ist Standard; ohne ihn nur nach Freigabe; der
+    Desktop erzwingt ihn immer
+  - `TerminalLogTest` (2): OSC-, DCS- und DECRQM-Inhalte erscheinen nicht im Log
+  - `LicenseAssetsTest` (2): Lizenztexte in der APK stimmen mit den Originalen überein
+- Lint: 27 Hinweise wie vor der Überprüfung (`ObsoleteSdkInt`, `UseKtx`, `DefaultLocale`,
+  `UseRequiresApi`), keine neuen, keine Sicherheitsprüfungen von Lint ausgelöst.
+- Release-APK (`app-release-unsigned.apk`, `llvm-readelf` aus NDK 30):
+  - `assets/licenses/` enthält 8 Lizenzdateien.
+  - `libproot.so`, `libaetherprobe.so`, `libtermux.so`: PIE, `GNU_RELRO`, `BIND_NOW`,
+    `GNU_STACK` RW (nicht ausführbar), `__stack_chk_fail` referenziert. Bei `libtermux.so` ist
+    das neu (S-11).
+  - `libproot-loader.so`: statisch und freestanding, `GNU_STACK` RW, ohne Stack-Schutz
+    (läuft vor jeder libc).
+- Suche nach Geheimnissen im Arbeitsbaum und in der Git-Historie (private Schlüssel, Cloud- und
+  GitHub-Tokens, `password=`, `api_key`): keine Treffer. Keine Keystores oder `.env`-Dateien
+  eingecheckt, keine Signaturpasswörter in Gradle-Dateien.
+- Lizenzprüfung: 116 aufgelöste Laufzeit-Artefakte aus `releaseRuntimeClasspath`, Lizenz je
+  Artefakt aus dem POM (fünf über das Eltern-POM): Apache-2.0 oder Bouncy Castle (MIT). Dazu
+  kommen die Quellkomponenten aus `third_party/`. Alle sind GPLv3-verträglich
+  (THIRD_PARTY_LICENSES.md).
+
+### Nicht durchgeführt (mit Grund)
+
+| Prüfung | Grund |
+|---|---|
+| Alle Maßnahmen auf dem Tablet (SELinux, `--loopback-bind` unter Android, Lizenzansicht) | kein Gerät – O-16, O-54 |
+| Abgleich der Abhängigkeiten mit einer Schwachstellendatenbank (OSV, OWASP Dependency-Check) | Die Datenbanken sind aus dieser Umgebung nicht erreichbar. Die Versionen sind vom 2026-12-16. Nachholen in CI mit Netzzugang |
+| Erreichbarkeit eines Gast-Servers aus dem LAN bzw. durch eine andere App | Kein zweites Gerät und keine zweite App. Geprüft wurde die tatsächliche Bindungsadresse im Kernel (`/proc/net/tcp`) |
+| UI-Test für das LAN-Kontrollkästchen im Konfigurationsdialog | Die Logik ist über `InstanceConfig` und `LinuxEnvironment` getestet; der Dialog wurde nur kompiliert |

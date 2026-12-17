@@ -627,3 +627,36 @@ Die Daten veralten. Deshalb misst der Assistent nach der pacman-Einrichtung im G
 `pacman -Sp --needed` und `pacman -Si` genau nach und bricht bei zu wenig Speicher ab, bevor pacman
 beginnt. Die UI nennt das Datum der Daten. Statische Zahlen für Geräteeigenschaften gibt es nicht.
 Speicher, RAM und ABI kommen immer vom Gerät.
+
+## ADR-040 – Sicherheitsmodell: PRoot ist keine Sandbox, offene Dienste nur per Opt-in
+**Status:** angenommen (Sicherheitsüberprüfung Dezember 2026, Details in [SECURITY.md](../SECURITY.md))
+
+**Kontext:** Eine Überprüfung aller Angriffsflächen ergab elf Befunde (S-01 bis S-11). Der
+wichtigste: Server aus Terminal oder Autostart lauschten auf `0.0.0.0` und waren aus dem WLAN
+erreichbar. Nur die Desktop-Sitzung lief mit `--loopback-bind`.
+
+**Entscheidung:**
+- **PRoot gilt ausdrücklich nicht als Sicherheitsgrenze.** Gast-Code hat die Rechte der App.
+  Schutzmaßnahmen richten sich gegen *Daten*, die die App verarbeitet: Archive, Sicherungen,
+  Downloads, AUR-Metadaten, Terminalausgaben. Gegen Programme im Gast schützen sie nicht. Die
+  App behauptet nirgends eine Isolation.
+- **Loopback als Standard für alle Gast-Prozesse.** `LinuxEnvironment` setzt `--loopback-bind`,
+  solange die Instanz keine LAN-Freigabe hat (`InstanceConfig.lanServers`, Standard `false`,
+  Opt-in mit Warnung im Konfigurationsdialog). Die Desktop-Sitzung bleibt immer Loopback-only.
+  Ältere Konfigurationen ohne das Feld werden als „nur lokal“ gelesen.
+  Preis: Programme, die ausgehende Sockets ausdrücklich an `0.0.0.0` binden, scheitern ohne
+  Freigabe (selten).
+- **Fremde Sicherungen sind nicht vertrauenswürdig.** Das Manifest ist beim Entpacken eine harte
+  Obergrenze. Importe und Wiederherstellungen aus Dateien übernehmen weder Autostart noch
+  LAN-Freigabe. Interne Sicherungen der App selbst bleiben vollständig.
+- **AUR-Metadaten sind nicht vertrauenswürdig.** Gelesen wird `.SRCINFO` statt
+  `makepkg --printsrcinfo` (das den PKGBUILD ausführt). Abhängigkeitsnamen werden geprüft und
+  nach `--` übergeben.
+- **Keine Terminalinhalte im Android-Log** (`TerminalLog`), Größengrenzen für Downloads und
+  Signaturen, Lizenztexte in der APK.
+
+**Verworfen:**
+- Seccomp- oder Landlock-Filter als zusätzliche Grenze: Unter PRoot hängt der Tracer schon am
+  Prozess, und Landlock ist auf dem Zielkernel nicht nachgewiesen. Eine Scheinsicherheit soll
+  nicht entstehen.
+- Verschlüsselung oder Signatur von Sicherungen: bräuchte Schlüsselverwaltung. Offen als O-55.

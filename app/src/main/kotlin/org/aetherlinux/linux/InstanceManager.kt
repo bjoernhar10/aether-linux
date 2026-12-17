@@ -402,12 +402,16 @@ class InstanceManager(
     suspend fun readManifest(file: File): BackupManifest = withContext(dispatchers.io) { file.inputStream().use { BackupReader().readManifest(it) } }
 
     /** Stellt eine interne Sicherung wieder her (ersetzt das RootFS). */
-    fun restore(id: String, backup: File) = restoreFrom(id) { backup.inputStream() }
+    fun restore(id: String, backup: File) = restoreFrom(id, external = false) { backup.inputStream() }
 
     /** Stellt eine externe Sicherung (SAF) in dieser Instanz wieder her. */
-    fun restore(id: String, uri: Uri) = restoreFrom(id) { openInput(uri) }
+    fun restore(id: String, uri: Uri) = restoreFrom(id, external = true) { openInput(uri) }
 
-    private fun restoreFrom(id: String, open: () -> InputStream) =
+    /**
+     * [external]: Die Sicherung stammt nicht aus dem App-internen Speicher.
+     * Dann werden Autostart und LAN-Freigabe nicht übernommen (ADR-040).
+     */
+    private fun restoreFrom(id: String, external: Boolean, open: () -> InputStream) =
         runOperation(id, InstanceOperation.Kind.RESTORE, "Wiederherstellen") { report ->
             requireInstance(id)
             exclusive(id, report) {
@@ -421,16 +425,22 @@ class InstanceManager(
                     report(BackupProgress(BackupProgress.Phase.SWAPPING))
                     RootfsSwap.commit(staging, rootfs)
                     val info = result.manifest.instance
+                    var notes = emptyList<String>()
                     repository.update(id) {
+                        val config = if (external) {
+                            InstanceConfig.fromExternalBackup(info.config, it.config).also { (_, n) -> notes = n }.first
+                        } else {
+                            info.config.takeIf(InstanceConfig::isValid) ?: it.config
+                        }
                         it.copy(
                             state = InstanceState.READY,
                             lastError = null,
-                            defaultUser = info.defaultUser,
-                            config = info.config.takeIf(InstanceConfig::isValid) ?: it.config,
+                            defaultUser = info.defaultUser?.takeIf(InstanceConfig::isValidUserName),
+                            config = config,
                         )
                     }
+                    restoreMessage("Wiederhergestellt", result, notes)
                 }
-                restoreMessage("Wiederhergestellt", result)
             }
         }
 
@@ -441,8 +451,11 @@ class InstanceManager(
         val info = manifest.instance
         val names = repository.instances.value.mapTo(HashSet()) { it.name }
         val name = if (info.name in names) "${info.name} (Import)".take(Instance.MAX_NAME_LENGTH) else info.name
-        val instance = repository.create(name, info.sourceId, info.config.takeIf(InstanceConfig::isValid) ?: InstanceConfig())
-        repository.update(instance.id) { it.copy(state = InstanceState.INSTALLING, defaultUser = info.defaultUser) }
+        val (config, notes) = InstanceConfig.fromExternalBackup(info.config)
+        val instance = repository.create(name, info.sourceId, config)
+        repository.update(instance.id) {
+            it.copy(state = InstanceState.INSTALLING, defaultUser = info.defaultUser?.takeIf(InstanceConfig::isValidUserName))
+        }
         linux.lock(instance.id)
         try {
             val rootfs = paths.rootfsDir(instance.id).toPath()
@@ -454,7 +467,7 @@ class InstanceManager(
                 RootfsSwap.commit(staging, rootfs)
                 repository.update(instance.id) { it.copy(state = InstanceState.READY, lastError = null) }
             }
-            restoreMessage("Importiert als „$name“", result)
+            restoreMessage("Importiert als „$name“", result, notes)
         } catch (e: Throwable) {
             withContext(NonCancellable) {
                 runCatching { FileTrees.delete(paths.instanceDir(instance.id).toPath()) }
@@ -538,10 +551,11 @@ class InstanceManager(
         }
     }
 
-    private fun restoreMessage(prefix: String, r: BackupReader.Result): String = buildString {
+    private fun restoreMessage(prefix: String, r: BackupReader.Result, notes: List<String> = emptyList()): String = buildString {
         append("$prefix: ${r.manifest.entries} Einträge, ${formatBytes(r.manifest.contentBytes)}, Prüfsumme in Ordnung")
         if (r.rejectedSymlinks.isNotEmpty()) append(". ${r.rejectedSymlinks.size} Symlinks mit Ziel außerhalb des RootFS verworfen")
         if (r.droppedSpecialBits > 0) append(". ${r.droppedSpecialBits} setuid/setgid/sticky-Bits nicht anwendbar (Android)")
+        notes.forEach { append(". ").append(it) }
     }
 
     private fun runOperation(

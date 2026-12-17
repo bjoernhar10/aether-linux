@@ -38,6 +38,14 @@ class SignatureVerifierTest {
     }
 
     @Test
+    fun `oversized signature file is rejected before reading`() = runTest {
+        val huge = File(tmp.root, "huge.sig")
+        java.io.RandomAccessFile(huge, "rw").use { it.setLength(OpenPgpSignatureVerifier.MAX_SIGNATURE_BYTES + 1) }
+        val verifier = OpenPgpSignatureVerifier.forSource(RootfsSource.ARCH_LINUX_ARM_AARCH64)
+        assertThrows(SignatureException::class.java) { kotlinx.coroutines.runBlocking { verifier.verify(data, huge) } }
+    }
+
+    @Test
     fun `garbage signature is rejected`() = runTest {
         val bad = File(tmp.root, "bad.sig").apply { writeText("not a signature") }
         val verifier = OpenPgpSignatureVerifier.forSource(RootfsSource.ARCH_LINUX_ARM_AARCH64)

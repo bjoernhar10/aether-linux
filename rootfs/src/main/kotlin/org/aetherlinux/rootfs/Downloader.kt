@@ -32,6 +32,12 @@ class HttpsDownloader(
     private val readTimeoutMillis: Int = 60_000,
     private val userAgent: String = "AetherLinux",
     private val maxRedirects: Int = 5,
+    /**
+     * Obergrenze je Datei. Schützt vor einem (kompromittierten) Spiegelserver,
+     * der endlos Daten liefert und den Speicher füllt, bevor die Signatur
+     * geprüft werden kann. Arch-Linux-ARM-RootFS: ca. 0,6 GB.
+     */
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
 ) : Downloader {
 
     override suspend fun download(url: String, target: File, onProgress: (DownloadProgress) -> Unit) {
@@ -98,6 +104,7 @@ class HttpsDownloader(
     ) {
         val length = connection.getHeaderFieldLong("Content-Length", -1L)
         val total = if (length >= 0) offset + length else null
+        if (total != null && total > maxBytes) throw DownloadException("download too large: $total bytes (limit $maxBytes)")
         var done = offset
         RandomAccessFile(target, "rw").use { out ->
             if (!append) out.setLength(0)
@@ -110,6 +117,7 @@ class HttpsDownloader(
                     coroutineContext.ensureActive()
                     val n = input.read(buffer)
                     if (n < 0) break
+                    if (done + n > maxBytes) throw DownloadException("download exceeds limit of $maxBytes bytes")
                     out.write(buffer, 0, n)
                     done += n
                     if (done - lastReport >= REPORT_STEP) {
@@ -127,8 +135,9 @@ class HttpsDownloader(
         if (!url.startsWith("https://")) throw DownloadException("refusing non-HTTPS URL: $url")
     }
 
-    private companion object {
-        const val BUFFER_SIZE = 64 * 1024
-        const val REPORT_STEP = 512L * 1024
+    companion object {
+        const val DEFAULT_MAX_BYTES = 4L * 1024 * 1024 * 1024
+        private const val BUFFER_SIZE = 64 * 1024
+        private const val REPORT_STEP = 512L * 1024
     }
 }

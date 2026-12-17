@@ -274,6 +274,31 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun manifestLimitsAreEnforcedWhileWriting() = runTest {
+        // Ein manipuliertes Archiv gibt wenig Speicherbedarf an (passiert die Platzprüfung)
+        // und liefert dann mehr Daten bzw. Einträge – das Entpacken muss sofort abbrechen.
+        val small = BackupManifest(createdAtMillis = 0, creator = "x", instance = info, entries = 2, contentBytes = 4)
+        val mBytes = BackupFormat.json.encodeToString(BackupManifest.serializer(), small).toByteArray()
+        val tooMuchData = buildTar { tar ->
+            putBytes(tar, BackupFormat.MANIFEST, mBytes)
+            tar.putArchiveEntry(TarArchiveEntry("rootfs/", TarConstants.LF_DIR)); tar.closeArchiveEntry()
+            putBytes(tar, "rootfs/big", ByteArray(64 * 1024))
+        }
+        val target = tmp.root.toPath().resolve("bomb")
+        expectIntegrityFailure { BackupReader().restore(ByteArrayInputStream(tooMuchData), target) }
+        assertFalse(Files.exists(target))
+
+        val tooManyEntries = buildTar { tar ->
+            putBytes(tar, BackupFormat.MANIFEST, mBytes)
+            tar.putArchiveEntry(TarArchiveEntry("rootfs/", TarConstants.LF_DIR)); tar.closeArchiveEntry()
+            repeat(3) { i -> tar.putArchiveEntry(TarArchiveEntry("rootfs/d$i/", TarConstants.LF_DIR)); tar.closeArchiveEntry() }
+        }
+        expectIntegrityFailure { BackupReader().restore(ByteArrayInputStream(tooManyEntries), target) }
+        assertFalse(Files.exists(target))
+        expectIntegrityFailure { BackupReader().verify(ByteArrayInputStream(tooManyEntries)) }
+    }
+
+    @Test
     fun escapingRelativeSymlinksAreReportedNotCreated() = runTest {
         val root = tmp.newFolder("esc").toPath()
         Files.createSymbolicLink(root.resolve("up"), Paths.get("../../../../etc/passwd"))

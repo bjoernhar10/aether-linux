@@ -10,6 +10,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermission
 import kotlin.coroutines.coroutineContext
@@ -122,7 +123,8 @@ class RootfsExtractor {
                     }
                     entry.isFile -> {
                         removeExisting(path)
-                        val written = Files.newOutputStream(path).use { out -> tar.copyTo(out, BUFFER) }
+                        // CREATE_NEW + NOFOLLOW_LINKS: niemals durch einen Symlink oder in eine bestehende Datei schreiben.
+                        val written = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).use { out -> tar.copyTo(out, BUFFER) }
                         applyMode(path, entry.mode, isDirectory = false)
                         Files.setLastModifiedTime(path, FileTime.from(entry.lastModifiedTime.toInstant()))
                         stats.copy(files = stats.files + 1, bytesWritten = stats.bytesWritten + written)

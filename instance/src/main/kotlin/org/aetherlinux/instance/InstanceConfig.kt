@@ -27,6 +27,12 @@ data class InstanceConfig(
     val autostart: String = "",
     /** Benutzer für das Autostart-Skript (`null` = Standardbenutzer der Instanz). */
     val autostartUser: String? = null,
+    /**
+     * Dürfen Server im Gast (z. B. `python -m http.server`) aus dem lokalen Netz
+     * erreichbar sein? Standard `false`: PRoot bindet jeden Server an Loopback
+     * (`--loopback-bind`, ADR-040). Die Desktop-Sitzung bleibt immer Loopback-only.
+     */
+    val lanServers: Boolean = false,
 ) {
     /** Liste von Fehlermeldungen; leer = gültig. */
     fun validate(): List<String> = buildList {
@@ -73,6 +79,24 @@ data class InstanceConfig(
             "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LD_PRELOAD", "LD_LIBRARY_PATH",
             "PROOT_TMP_DIR", "PROOT_LOADER", "PROOT_LOADER_32", "PROOT_NO_SECCOMP", "DISPLAY", "XDG_RUNTIME_DIR",
         )
+
+        fun isValidUserName(name: String): Boolean = USER.matches(name)
+
+        /**
+         * Übernahme der Konfiguration aus einer **externen** Sicherung (Import oder
+         * Wiederherstellung aus einer Datei). Ungültige Werte werden verworfen; ein
+         * Autostart-Skript und die Freigabe von Servern im lokalen Netz werden nie
+         * ungefragt übernommen, weil sie ohne weiteres Zutun Code ausführen bzw. Dienste
+         * öffnen würden. Liefert die übernommene Konfiguration und Hinweise für den Nutzer.
+         */
+        fun fromExternalBackup(config: InstanceConfig, fallback: InstanceConfig = InstanceConfig()): Pair<InstanceConfig, List<String>> {
+            if (!config.isValid) return fallback to listOf("Konfiguration der Sicherung ungültig – Standardwerte verwendet")
+            val notes = buildList {
+                if (config.autostart.isNotBlank()) add("Autostart-Skript der Sicherung nicht übernommen (bitte prüfen und selbst eintragen)")
+                if (config.lanServers) add("Freigabe von Servern im lokalen Netz nicht übernommen")
+            }
+            return config.copy(autostart = "", autostartUser = null, lanServers = false) to notes
+        }
 
         fun isIpAddress(value: String): Boolean = isIpv4(value) || isIpv6(value)
 

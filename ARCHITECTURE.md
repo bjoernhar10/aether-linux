@@ -175,6 +175,9 @@ labwc + wayvnc (lauffähig, aber ohne Mehrwert gegenüber Xvnc).
   App-Verzeichnis plus zufälliges VNC-Passwort pro Start; X11 ohne TCP und ohne abstrakten Socket
   (MIT-Cookie); jeder `bind()` des Sitzungs-Prozessbaums wird von PRoot auf Loopback gezwungen
   (`--loopback-bind`, ADR-030). Die Audio-Brücke ist eine FIFO im selben Verzeichnis.
+- Alle übrigen Gast-Prozesse (Terminal, Autostart, Einrichtung) laufen ebenfalls mit
+  `--loopback-bind`, solange die Instanz keine LAN-Freigabe hat (`InstanceConfig.lanServers`,
+  Opt-in, ADR-040). Bedrohungsmodell, Befunde und verbleibende Risiken: [SECURITY.md](SECURITY.md).
 - Externer Speicher nur über Storage Access Framework, nie pauschal `MANAGE_EXTERNAL_STORAGE`
   (ggf. später optional).
 

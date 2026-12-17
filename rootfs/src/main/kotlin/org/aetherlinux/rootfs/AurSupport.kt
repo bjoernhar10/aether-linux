@@ -56,7 +56,10 @@ object AurSupport {
         |    else git clone "https://aur.archlinux.org/${'$'}arg.git" "${'$'}base/${'$'}arg"; fi
         |    cd "${'$'}base/${'$'}arg"
         |    [[ -f PKGBUILD ]] || { echo "kein PKGBUILD – existiert das AUR-Paket?" >&2; exit 3; }
-        |    makepkg --printsrcinfo > .SRCINFO.aether
+        |    # Die .SRCINFO des AUR-Repos lesen statt `makepkg --printsrcinfo`: das würde den
+        |    # (noch ungeprüften) PKGBUILD bereits ausführen.
+        |    [[ -f .SRCINFO && ! -L .SRCINFO ]] || { echo ".SRCINFO fehlt im AUR-Repository" >&2; exit 3; }
+        |    cp -- .SRCINFO .SRCINFO.aether
         |    # grep endet mit 1, wenn es keine Abhängigkeiten gibt – das ist kein Fehler.
         |    { grep -E '^\s*(depends|makedepends|checkdepends)(_aarch64)? = ' .SRCINFO.aether || true; } \
         |      | sed -E 's/^[^=]*= //; s/[<>=].*${'$'}//' | sort -u > .aether-deps
@@ -71,8 +74,13 @@ object AurSupport {
         |  install-deps)
         |    [[ ${'$'}EUID -eq 0 ]] || { echo "install-deps: als root ausführen" >&2; exit 2; }
         |    [[ -f "${'$'}arg/.aether-deps" ]] || { echo "zuerst fetch ausführen" >&2; exit 2; }
-        |    mapfile -t deps < "${'$'}arg/.aether-deps"
-        |    if (( ${'$'}{#deps[@]} )); then pacman -S --needed --noconfirm --asdeps "${'$'}{deps[@]}"; fi ;;
+        |    deps=()
+        |    # Abhängigkeitsnamen stammen aus einem fremden Repository: nur gültige Paketnamen,
+        |    # nie Optionen (z. B. "--config=…"), und "--" vor den Namen.
+        |    while IFS= read -r dep; do
+        |      [[ "${'$'}dep" =~ ${'$'}valid_pkg ]] && deps+=("${'$'}dep") || echo "Abhängigkeit ignoriert (ungültiger Name): ${'$'}dep" >&2
+        |    done < "${'$'}arg/.aether-deps"
+        |    if (( ${'$'}{#deps[@]} )); then pacman -S --needed --noconfirm --asdeps -- "${'$'}{deps[@]}"; fi ;;
         |  build)
         |    [[ ${'$'}EUID -ne 0 ]] || { echo "build: als normaler Benutzer ausführen" >&2; exit 2; }
         |    [[ "${'$'}arg" =~ ${'$'}valid_pkg ]] || { echo "ungültiger Paketname" >&2; exit 2; }
@@ -82,7 +90,7 @@ object AurSupport {
         |    shopt -s nullglob; pkgs=()
         |    for f in "${'$'}arg"/*.pkg.tar.*; do [[ ${'$'}f == *.sig ]] || pkgs+=("${'$'}f"); done
         |    (( ${'$'}{#pkgs[@]} )) || { echo "kein gebautes Paket gefunden" >&2; exit 3; }
-        |    pacman -U --noconfirm "${'$'}{pkgs[@]}" ;;
+        |    pacman -U --noconfirm -- "${'$'}{pkgs[@]}" ;;
         |  *) echo "Verwendung: aether-aur-build fetch|install-deps|build|install <arg>" >&2; exit 2 ;;
         |esac
         |""".trimMargin()

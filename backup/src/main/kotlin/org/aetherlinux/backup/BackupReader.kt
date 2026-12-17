@@ -108,6 +108,10 @@ class BackupReader {
                 continue
             }
             if (!entry.name.startsWith(BackupFormat.ROOTFS)) throw IntegrityException("Unerwarteter Eintrag: ${entry.name.take(200)}")
+            // Das Manifest ist die Obergrenze: Ein manipuliertes Archiv darf nicht mehr
+            // Einträge oder Daten schreiben, als für die Speicherplatzprüfung angegeben wurde.
+            if (hasher.entries >= manifest.entries) throw IntegrityException("Mehr Einträge als im Manifest angegeben")
+            if (entry.size > manifest.contentBytes - hasher.contentBytes) throw IntegrityException("Mehr Daten als im Manifest angegeben")
             val relative = if (entry.name.trimEnd('/') + "/" == BackupFormat.ROOTFS) {
                 ""
             } else {
@@ -165,6 +169,7 @@ class BackupReader {
                         while (true) {
                             val n = tar.read(buffer)
                             if (n < 0) break
+                            if (copied + n > entry.size) throw IntegrityException("Datei größer als angegeben: /$relative")
                             stream?.write(buffer, 0, n)
                             hasher.content(buffer, 0, n)
                             copied += n
