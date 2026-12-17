@@ -1,33 +1,42 @@
 name: Android
 
+# Läuft bei jedem Push und jedem Pull Request: Unit-Tests, Lint, Debug-APK (arm64-v8a),
+# unsignierte Release-APK und Prüfsummen als Build-Artefakte. Veröffentlicht nichts.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: ["**"]
+    tags-ignore: ["**"]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
-      # Prüft u. a. die Integrität von gradle-wrapper.jar.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Nur Builds auf main füllen den Cache; Pull Requests lesen ihn nur.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Android SDK-Pakete installieren
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2"
+        run: tools/release/install-sdk-packages.sh
 
       - name: Natives Prüfprogramm (Host + aarch64/qemu)
         run: |
@@ -43,10 +52,19 @@ jobs:
           PROOT_LOADER=$PWD/build-proot-host/out/libproot-loader.so PROOT_TMP_DIR=$PWD/build-proot-host/tmp \
             build-proot-host/out/libproot.so --root-id -r / --link2symlink sh -c 'test "$(id -u)" = 0 && uname -m'
 
-      - name: Build, Unit-Tests, Lint
-        run: ./gradlew --stacktrace assembleDebug assembleRelease test lint assembleDebugAndroidTest
+      - name: Unit-Tests
+        run: ./gradlew --stacktrace test
 
-      - uses: actions/upload-artifact@v4
+      - name: Android Lint
+        run: ./gradlew --stacktrace lint
+
+      - name: APKs bauen (Debug, Release unsigniert, Instrumentierungstests)
+        run: ./gradlew --stacktrace assembleDebug assembleRelease assembleDebugAndroidTest
+
+      - name: APKs prüfen und Prüfsummen schreiben
+        run: tools/release/check-and-hash.sh dist app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: reports
@@ -55,8 +73,8 @@ jobs:
             **/build/test-results/
           retention-days: 14
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: apks-arm64-v8a
+          path: dist/
           retention-days: 14

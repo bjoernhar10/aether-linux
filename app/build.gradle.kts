@@ -38,6 +38,13 @@ android {
         buildConfig = true
     }
 
+    // Reproduzierbare APK: kein mit Googles Schlüssel verschlüsselter Abhängigkeitsblock
+    // im Signaturblock (nicht nachprüfbar, F-Droid lehnt ihn ab).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     testOptions {
         // Compose-UI-Tests laufen unter Robolectric im JVM (kein Emulator nötig).
         unitTests.isIncludeAndroidResources = true

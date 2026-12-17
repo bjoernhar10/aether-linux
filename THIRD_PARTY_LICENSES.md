@@ -37,6 +37,34 @@ Die App zeigt die Liste unter *Einstellungen → Über Aether Linux*.
   der Nutzer installiert. Sie kommen von den Arch-Linux-ARM-Servern und tragen ihre eigenen
   Lizenzen (`/usr/share/licenses` im Gast). Aether Linux verbreitet sie nicht.
 
+## Lizenzverträglichkeit der Kernkomponenten
+
+Geprüft am 2026-12-17 für die Veröffentlichung auf GitHub. Ergebnis: **verträglich**, die APK
+wird als Ganzes unter **GPL-3.0** verbreitet, der eigene Code steht unter GPL-3.0-or-later.
+
+| Komponente | Lizenz | Art der Einbindung | Bewertung |
+|---|---|---|---|
+| PRoot | GPL-2.0-or-later (76 Quelldateien tragen den „or any later version“-Hinweis; Dateien ohne Kopf fallen unter `COPYING` des Projekts; eigener Patch `loopback_bind.c` ebenfalls GPL-2.0-or-later) | eigenständiges Programm (`libproot.so`), per `execve` gestartet, kein Linken in den App-Prozess | verträglich; selbst als ein Werk betrachtet erlaubt „or later“ die Verbreitung unter GPLv3 |
+| talloc | LGPL-3.0-or-later | statisch in PRoot gelinkt | verträglich; PRoot + talloc werden unter GPLv3 verbreitet |
+| Terminal-Engine (Termux `terminal-emulator`/`terminal-view`) | GPL-3.0-only, Teile Apache-2.0 | in den App-Prozess gelinkt (Java + `libtermux.so`) | verträglich mit GPL-3.0-or-later; bestimmt, dass die APK unter GPL-3.0 (nicht „or later“) verbreitet wird. Apache-2.0 ist mit GPLv3 verträglich |
+| VNC-Client (`engine/desktop/vnc`) | GPL-3.0-or-later (eigener Code) | eigene Implementierung nach RFC 6143 (RFB 3.8: Raw, CopyRect, ZRLE, VNC-Authentifizierung); **kein Code aus TigerVNC oder anderen VNC-Projekten**. DES für die VNC-Authentifizierung kommt aus Bouncy Castle (MIT), ZRLE-Daten werden mit `java.util.zip` entpackt | verträglich |
+| TigerVNC (`Xvnc`), Openbox, tint2, KDE-Anwendungen | GPL-2.0-or-later bzw. jeweilige Lizenzen | **nicht in der APK**: werden auf Wunsch des Nutzers mit pacman aus den Arch-Linux-ARM-Paketquellen im Gast installiert; die App spricht mit `Xvnc` nur über das RFB-Protokoll auf einem Unix-Socket | keine Verbreitung durch Aether Linux, keine Lizenzpflichten für die APK |
+
+Pflichten bei der Verbreitung (GPLv3 §§ 4–6):
+
+- Lizenztexte und Hinweise liegen der APK bei (`assets/licenses`, Anzeige unter *Einstellungen →
+  Über Aether Linux*) und dem Repository (`LICENSE`, `third_party/*/`).
+- **Vollständiger Quelltext**: Jede Veröffentlichung hat einen Git-Tag; GitHub stellt zum Release
+  das Quellarchiv des Tags bereit. Es enthält den eigenen Code, die Build-Skripte und den
+  vollständigen Quelltext von PRoot, talloc und der Termux-Terminal-Engine samt Patches in
+  `third_party/` (keine Submodule, nichts wird beim Bauen nachgeladen außer Maven-Bibliotheken
+  aus Maven Central/Google mit Apache-2.0- bzw. MIT-Lizenz und dem SDK/NDK).
+- Änderungen an Fremdcode sind gekennzeichnet (PRoot: Tabelle in `third_party/README.md`,
+  `third_party/termux-terminal/PATCHES.md`).
+- Die Release-Signatur ist kein Hindernis im Sinne von GPLv3 § 6 („Installation Information“):
+  Android erlaubt die Installation selbst gebauter, selbst signierter APKs; die Bauanleitung
+  steht in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Quellcode-Komponenten (`third_party/`)
 
 | Komponente | Version | Lizenz | Verwendung |
@@ -46,6 +74,7 @@ Die App zeigt die Liste unter *Einstellungen → Über Aether Linux*.
 | Termux `terminal-emulator`, `terminal-view` | Commit `29e2f153cbc2434c7a448b16125cd800889ccf15` | GPL-3.0-only; Teile aus „Terminal Emulator for Android“ unter Apache-2.0 | Terminal-Engine (Java + `libtermux.so`), siehe `third_party/termux-terminal/PATCHES.md` |
 | JetBrains Mono Nerd Font Mono | nerd-fonts v3.5.1 | OFL-1.1 | Terminal-Schrift |
 | aether-probe (`tools/probe`) | eigenes Programm | GPL-3.0-or-later | `libaetherprobe.so` |
+| VNC-Client (`engine/desktop/vnc`) | eigener Code nach RFC 6143 | GPL-3.0-or-later | Desktop-Anzeige; kein TigerVNC-Code |
 
 ## Bibliotheken im Release-Build (Maven)
 

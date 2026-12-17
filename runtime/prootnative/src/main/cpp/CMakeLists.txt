@@ -156,6 +156,8 @@ target_compile_definitions(proot PRIVATE
     # wie im Termux-Paket: ARG_MAX fehlt in bionic-Headern
     ARG_MAX=131072)
 target_compile_options(proot PRIVATE -O2 -Wall -Wextra
+    # Reproduzierbarkeit: Der Build-Ordner (generated/) trägt einen pfadabhängigen Hash.
+    "-ffile-prefix-map=${CMAKE_BINARY_DIR}=cmake-build"
     -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers)
 target_link_libraries(proot PRIVATE talloc)
 target_link_options(proot PRIVATE -pie "LINKER:-z,noexecstack")

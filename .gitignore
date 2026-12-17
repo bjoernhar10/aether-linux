@@ -26,3 +26,16 @@ build-logic/.kotlin/
 build-proot-host/
 # Signierte Testdatei für SignatureVerifierTest (5 KB, offizielles Arch-ARM-Paket)
 !rootfs/src/test/resources/fixtures/*.pkg.tar.xz
+
+# Signierschlüssel und Zugangsdaten: niemals einchecken (Release-Signierung nur über GitHub Secrets)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+signing/
+.env
+.env.*

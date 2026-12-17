@@ -1,0 +1,201 @@
+# Aether Linux – User Guide
+
+This guide covers installing the app, setting up Arch Linux ARM, the terminal, the KDE
+applications desktop, backups, known limitations and troubleshooting.
+
+> **Status:** Aether Linux has been tested on a Linux host with qemu-user (see
+> [TESTING.md](../TESTING.md)). It has **not yet been tested on a real Android device**, including
+> the reference device (Amazon Alexa Tablet 12 Pro, Android 16). Whether Android on your device
+> allows PRoot is checked by the setup wizard (step 5, "PRoot-Kompatibilität").
+
+The app interface is currently German only (O-19). Labels are quoted in German below, with an
+English translation where it helps.
+
+## 1. Install the APK
+
+Requirements:
+
+- Android 10 (API 29) or newer
+- a 64-bit ARM CPU (`arm64-v8a`); 32-bit and x86 devices are not supported
+- free storage for the rootfs and packages: the wizard computes the requirement per profile
+  from the package databases and shows it before downloading anything
+
+Steps:
+
+1. Download the APK and `SHA256SUMS` from the project's GitHub Releases page. Use the signed
+   APK (`aether-linux-vX.Y.Z-arm64-v8a.apk`). The file ending in `-unsigned.apk` is for
+   reproducibility checks and cannot be installed.
+2. Check the checksum before installing:
+   ```sh
+   sha256sum -c SHA256SUMS --ignore-missing
+   ```
+   On Android without a shell, compare the SHA-256 shown by a file manager or checksum app with
+   the value in `SHA256SUMS`.
+3. Open the APK on the device. Android asks you to allow installs from this source once
+   ("Install unknown apps"); allow it for the app you opened the file with, install, then switch
+   the permission off again if you like.
+4. Start Aether Linux. On Android 13+ the app asks for permission to show notifications: this
+   is needed for the notification that keeps terminals and the desktop running in the
+   background.
+
+Updates: install a newer APK over the old one. Android only accepts it if it is signed with the
+same key. Your Linux instances stay in place.
+
+Uninstalling the app **deletes all instances and backups stored inside the app**. Export the
+backups you want to keep first (section 6).
+
+## 2. Set up Arch Linux ARM
+
+The setup wizard starts on first launch. It needs no terminal commands. Its 15 steps:
+
+| Step | What happens |
+|---|---|
+| 1 "Willkommen" | Overview |
+| 2–6 | Checks: device (memory, page size, child-process limit, battery optimisation), Android version, CPU architecture, whether PRoot can run, free storage |
+| 7 "Installationsprofil" | Choose **Minimal**, **Entwickler** (developer: base-devel, git, Python, Node.js, GCC, Rust, OpenSSH …) or **KDE-Desktop** (KDE applications, see section 4). The storage needed is computed from the package databases |
+| 8 "Linux-Benutzer" | Name of your normal Linux user (root is always available) |
+| 9–10 | Download of the official Arch Linux ARM rootfs over HTTPS (resumable, with mirror fallback) and OpenPGP signature check |
+| 11 | Safe extraction (no paths outside the instance, no device files) |
+| 12–13 | pacman keyring, `pacman -Syu`, profile packages |
+| 14 | Self-test of the new environment (architecture, pacman, DNS, HTTPS, processes, persistence, users) |
+| 15 | Done |
+
+The download is about 800 MB; on the host test the whole minimal install took about 4.5 minutes
+with a fast connection. Keep the device on power and the app in the foreground for the first
+install.
+
+The wizard saves its progress. If the download or a later step fails you can retry, resume or
+reset the install (resetting asks for confirmation first).
+
+If step 5 reports that PRoot cannot run, Android on your device blocks one of the mechanisms
+Aether Linux needs (W^X exceptions for the app's library directory or `ptrace`). There is no
+safe workaround; please report the device and Android version in an issue together with the
+self-test output.
+
+## 3. Use the terminal
+
+Open the **Terminal** section. A Bash session starts as your Linux user; root sessions are
+available from the session menu. Under PRoot there is no `sudo` (setuid is ignored), so use a
+root session for `pacman`.
+
+Common tasks:
+
+```sh
+pacman -Syu                  # update the system (root session)
+pacman -S htop neovim        # install packages (root session)
+aether-aur-build fetch yay   # AUR helper without sudo, see `aether-aur-build --help`
+```
+
+Keyboard shortcuts:
+
+| Shortcut | Action |
+|---|---|
+| Ctrl+Shift+T / Ctrl+Shift+W | New tab / close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+C | Copy selection |
+| Ctrl+Shift+V, Shift+Insert | Paste |
+| Ctrl+Shift+D / Ctrl+Shift+E | Split side by side / stacked |
+| Ctrl+Shift+O | Focus the other pane |
+| Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Larger / smaller / default font |
+
+Every other combination (Ctrl+C, Ctrl+D, Ctrl+R, Alt+B …) goes to the program. With a mouse:
+the wheel scrolls, right click opens the context menu, middle click pastes, and programs such as
+tmux, htop or Neovim receive mouse events. On a touch screen, pinch changes the font size.
+
+"Einstellungen" (settings) → Terminal sets the font (bundled JetBrains Mono Nerd Font or your own TTF/OTF), the
+scrollback length and the login shell (bash, zsh or fish).
+
+Sessions keep running when you switch sections or move the app to the background; a
+notification shows that Aether Linux is active. **Dateien** (files) lets you browse the guest file system
+and import or export files through the Android file picker.
+
+## 4. Install the KDE applications desktop
+
+What you get: **KDE applications on Openbox**, shown through a built-in VNC viewer:
+
+- Dolphin (files), Konsole (terminal), Kate (editor), KDE System Settings, Breeze style
+- Openbox window manager and tint2 taskbar
+- TigerVNC (`Xvnc`) as X server, software rendering (llvmpipe)
+
+What you do **not** get: the **Plasma shell** (plasmashell panel and desktop), **KWin** and
+Discover. Current Plasma (6.8) requires Wayland and a GPU render node, which Android does not
+give to apps; under PRoot this cannot work (ADR-032). Aether Linux does not pretend otherwise.
+
+Installation:
+
+1. Either choose the **KDE-Desktop** profile in the wizard, or later open **Desktop** →
+   "Desktop installieren". The package installation is shown in a terminal.
+2. Tap "Desktop starten". The session starts in the background and the viewer opens.
+
+The desktop is not reachable from the network: Xvnc listens only on a Unix socket inside the
+app, with a new random password for every start.
+
+## 5. Use the desktop
+
+- **Mouse and keyboard**: work as on a PC; the German QWERTZ layout is supported.
+- **Touch**: choose direct touch or trackpad mode. Long press or two-finger tap = right click,
+  two fingers = scroll, pinch = zoom.
+- **Resolution**: follows the app window, with DPI scaling. The upper limit and frame rate
+  depend on the performance profile ("Einstellungen" → "Leistung"): Battery Saver (1280×800, 15 fps),
+  Balanced (default, 1920×1200, 30 fps), Performance (screen resolution, 60 fps). The actual
+  savings on a device have not been measured yet.
+- **Clipboard** is shared in both directions. **Audio** can be forwarded to Android
+  (PulseAudio → app); enable it in the desktop settings.
+- **Stopping**: "Desktop beenden" ends all desktop processes. Unsaved work in desktop apps is
+  lost, as on a PC that is switched off.
+
+## 6. Backups and restore
+
+Backups are `.aether-backup.tar.gz` files with a SHA-256 checksum. Open **Linux-Instanzen**,
+choose an instance, then "Sicherungen":
+
+- "Sicherung erstellen" – running processes of the instance are stopped first, then the
+  rootfs and configuration are archived with file modes, symlinks and timestamps.
+- "Sicherung prüfen" – verifies the checksum and archive structure.
+- "Sicherung exportieren" – saves the file anywhere through the Android file picker (SD card,
+  cloud app, USB drive). **Do this for every backup you want to keep**, because uninstalling the
+  app deletes its internal storage.
+- "Wiederherstellen" – replaces the instance's rootfs only after the archive has been verified.
+  If anything fails, the old state stays.
+- "Sicherung importieren" / "Instanz importieren" – adds an exported backup as a new instance.
+
+Imported archives are treated as untrusted: paths outside the instance, device files, duplicate
+entries and more data than the backup's manifest declares are rejected. The autostart script and
+the LAN setting of an imported backup are not taken over. Still, only import backups from sources you trust (see
+[SECURITY.md](../SECURITY.md)).
+
+## 7. Known limitations
+
+PRoot translates system calls; it is not a virtual machine and not a security sandbox.
+
+- No systemd and no init system: services run only if you start them (for example from the
+  instance's autostart script).
+- No Docker, Podman, Flatpak or Snap (no namespaces or cgroups), no kernel modules.
+- No `sudo`/setuid; use a root session. No `strace` or `gdb` attach (PRoot already uses ptrace).
+- All Linux users run with the app's Android user ID; there is no real separation between them.
+- Linux programs have the same rights as the app: they can read and change all instances and
+  backups. Only run software you would trust as an Android app.
+- Android may kill processes when more than 32 child processes run in total (phantom process
+  limit). A desktop session plus several terminals can come close to this.
+- Ports below 1024 cannot be bound; guest servers listen on `127.0.0.1` by default.
+- Graphics are software-rendered; 3D programs and video are slow.
+- Only Arch Linux ARM can be installed for now.
+- Not tested on a device yet (see the status note at the top).
+
+## 8. Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| The wizard stops at "PRoot-Kompatibilität" | Android blocks a required mechanism on this device. There is no workaround; please open an issue with device, Android version and the check details |
+| Download fails or is slow | Check the connection and retry; the download resumes and switches mirrors automatically |
+| "Signatur ungültig" (invalid signature) | The download was damaged or the Arch Linux ARM key changed. Retry once; if it persists, do not continue and open an issue |
+| Not enough storage | Free space on the device; the wizard shows the requirement per profile |
+| `pacman` reports a locked database | Another pacman is still running or crashed. Stop the instance, start it again; if needed remove `/var/lib/pacman/db.lck` in a root session |
+| Name resolution fails in the guest | Set custom DNS servers in the instance configuration |
+| Processes disappear, terminal ends with "killed" | Probably the phantom process limit or battery optimisation. Allow unrestricted battery use for the app, run fewer processes in parallel; on some devices the developer option "Disable child process restrictions" helps |
+| Desktop stays black or does not start | Check "Desktop-Pakete installiert" in the Desktop section and reinstall if needed; try the Battery Saver profile for a lower resolution |
+| Keyboard shortcut does not reach the program | Some combinations (e.g. Meta/Alt+Tab) are taken by Android or the device UI before the app sees them |
+
+The self-test (Linux-Instanzen → instance → "Selbsttest") checks the most important functions and
+its result can be shared as text for a bug report. Aether Linux collects no data on its own;
+nothing is sent anywhere unless you share it yourself.

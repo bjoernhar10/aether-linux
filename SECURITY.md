@@ -185,6 +185,29 @@ ein entsperrtes Gerät, Root-Apps oder per ADB angeschlossene Rechner.
   nicht vertrauenswürdige Daten (Signaturen, Archive) und sollten bei Sicherheitsupdates zeitnah
   aktualisiert werden.
 
+### Build, Signatur und Geheimnisse (ADR-042)
+- Im Repository liegen **keine** privaten Schlüssel, Keystores, Passwörter oder Tokens.
+  `.gitignore` schließt `*.jks`, `*.keystore`, `*.p12`, `*.pfx`, `*.pem`, `*.key`,
+  `keystore.properties`, `signing/` und `.env*` aus. Geprüft am 2026-12-17: Arbeitsbaum und
+  gesamte Git-Historie enthalten keine solchen Dateien und keine Schlüssel-/Token-Muster
+  (TESTING.md, Abschnitt Veröffentlichung).
+- Die Release-Signatur ist optional und läuft nur in GitHub Actions mit den Secrets
+  `AETHER_KEYSTORE_BASE64`, `AETHER_KEYSTORE_PASSWORD`, `AETHER_KEY_ALIAS`,
+  `AETHER_KEY_PASSWORD`. Der Keystore wird nur für den Signierschritt in `$RUNNER_TEMP`
+  geschrieben (Modus 0600) und danach gelöscht; Passwörter gehen über Umgebungsvariablen an
+  `apksigner`, nie über die Kommandozeile oder ins Log. Secrets stehen nur diesem einen Schritt
+  zur Verfügung, nicht den Build- und Testschritten.
+- Workflows haben standardmäßig nur Leserechte (`contents: read`); nur der Job, der den
+  Release-**Entwurf** anlegt, darf schreiben. Es wird nichts automatisch veröffentlicht.
+  Pull Requests aus Forks erhalten keine Secrets (GitHub-Standard für `pull_request`).
+- Lieferkette: Actions sind auf Commit-SHAs festgelegt, `gradle/actions/wrapper-validation`
+  prüft `gradle-wrapper.jar`, die Gradle-Distribution ist per SHA-256 festgelegt (O-17),
+  Release-Builds laufen ohne Gradle-Cache. Die APK ist reproduzierbar, sodass Dritte eine
+  Veröffentlichung aus dem Tag nachbauen und vergleichen können.
+- Jede Veröffentlichung enthält `SHA256SUMS`. Die Prüfsumme schützt vor beschädigten Downloads;
+  gegen Manipulation schützt die APK-Signatur (Android akzeptiert Updates nur mit demselben
+  Schlüssel).
+
 ## Sicherheitsüberprüfung Dezember 2026 – Befunde
 
 | Nr. | Bereich | Befund | Schwere | Status |

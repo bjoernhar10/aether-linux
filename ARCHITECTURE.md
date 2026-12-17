@@ -181,14 +181,23 @@ labwc + wayvnc (lauffähig, aber ohne Mehrwert gegenüber Xvnc).
 - Externer Speicher nur über Storage Access Framework, nie pauschal `MANAGE_EXTERNAL_STORAGE`
   (ggf. später optional).
 
-## 7. Build und Lieferung (geplant)
+## 7. Build und Lieferung (ADR-042)
 
 - Gradle (AGP) + Kotlin, NDK für native Teile; native Programme als `lib*.so` in
   `jniLibs/arm64-v8a`, mit `useLegacyPackaging = true` (Extraktion nach `nativeLibraryDir`)
   und 16-KB-ELF-Ausrichtung.
-- Nur `arm64-v8a`.
-- CI über GitHub Actions (SDK/NDK dort verfügbar); reproduzierbare Builds anstreben.
-- Vertrieb: GitHub Releases, F-Droid; Google Play/Amazon Appstore optional später
+- Nur `arm64-v8a`; `tools/release/check-and-hash.sh` bricht ab, wenn eine APK andere ABIs enthält.
+- **Reproduzierbar:** Die unsignierte Release-APK ist bei gleichem Commit und gleicher
+  Werkzeugkette bytegleich, unabhängig von Checkout- und SDK-Pfad (`-ffile-prefix-map`,
+  `-ffile-compilation-dir=.`, kein verschlüsselter Abhängigkeitsblock, Gradle-Distribution per
+  SHA-256 festgelegt). Prüfung: `tools/release/compare-apks.sh`, Ergebnis in TESTING.md.
+- **CI** (`.github/workflows/android.yml`, jeder Push und Pull Request): Unit-Tests, Lint,
+  Debug-APK, unsignierte Release-APK, Instrumentierungstest-APK, natives Prüfprogramm,
+  PRoot-Rauchtest auf dem Host; APKs mit `SHA256SUMS` als Artefakte (14 Tage).
+- **Release** (`.github/workflows/release.yml`, nur Tags `v*`): Tag = `v` + `versionName`,
+  Build ohne Cache, optionale Signatur mit `apksigner` aus GitHub Secrets, `SHA256SUMS`,
+  **Release-Entwurf** – veröffentlicht wird nur von Hand.
+- Vertrieb: GitHub Releases, später F-Droid; Google Play/Amazon Appstore optional
   (Policy für `specialUse`-FGS und Codeausführung prüfen, OPEN-ISSUES O-08).
 
 ## 8. Modulstruktur (Phase 1, erweitert in Phase 2)

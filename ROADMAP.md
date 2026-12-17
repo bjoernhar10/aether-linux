@@ -134,11 +134,14 @@ Download und Paketinstallation; Neustart der App mitten in der Installation (O-5
 **Gate G6:** Ton in Firefox/VLC, Copy-&-Paste in beide Richtungen, messbarer
 Grafikgewinn gegenüber llvmpipe.
 
-## Phase 7 – Härtung & Veröffentlichung
+## Phase 7 – Härtung & Veröffentlichung 🔶 (Build- und Release-System fertig, keine Version veröffentlicht)
 
-- Reproduzierbare Builds, Signatur, F-Droid-Metadaten
+- ~~Reproduzierbare Builds~~ (erledigt, ADR-042), ~~Signatur über GitHub Secrets~~ (erledigt,
+  optional; Schlüssel muss der Maintainer erzeugen), ~~CI und Release-Entwürfe~~ (erledigt),
+  F-Droid-Metadaten (offen)
+- ~~Benutzeranleitung (Englisch)~~ (erledigt: `docs/USER-GUIDE.md`), `CONTRIBUTING.md`, `CHANGELOG.md`
 - Fehlerberichte nur lokal/teilbar (keine Telemetrie)
-- Dokumentation für Endnutzer, Übersetzungen (DE/EN)
+- Übersetzung der App-Oberfläche (DE/EN, O-19)
 - Prüfung der Store-Richtlinien (Google Play/Amazon Appstore) – optional
 
 **Gate G7:** Release 1.0 auf GitHub + F-Droid.

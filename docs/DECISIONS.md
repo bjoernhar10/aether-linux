@@ -707,3 +707,37 @@ Untersuchung ergab, dass die großen Hebel schon im Code lagen oder Grenzen der 
 - Clientseitige Drosselung zusätzlich zu `-FrameRate`: doppelt, ohne zusätzlichen Nutzen.
 - Leistungsangaben in Prozent oder Akkulaufzeit pro Profil: wurden nicht auf dem Zielgerät
   gemessen (O-57).
+
+## ADR-042 – Reproduzierbarer Build, CI und Release nur als Entwurf
+**Status:** angenommen (Veröffentlichungsvorbereitung Dezember 2026)
+
+**Kontext:** Für die Veröffentlichung auf GitHub braucht das Projekt automatische Builds und
+Prüfungen, Release-APKs mit Prüfsummen und eine Signatur, ohne dass Schlüssel im Repository
+liegen. Nutzer sollen eine veröffentlichte APK aus dem Quelltext nachbauen können (GPL,
+F-Droid). Zwei Builds desselben Stands in verschiedenen Verzeichnissen ergaben anfangs
+unterschiedliche APKs: Die drei nativen Bibliotheken enthielten absolute Pfade (`__FILE__`,
+Debug-Infos, den pfadabhängigen Hash-Ordner von CMake) und damit unterschiedliche Build-IDs.
+
+**Entscheidung:**
+- Native Builds (Convention-Plugin `aether.android.library`): `-ffile-prefix-map` für
+  Projektwurzel und SDK, `-ffile-compilation-dir=.`; PRoot bildet zusätzlich sein
+  CMake-Build-Verzeichnis ab (dort liegen erzeugte Header).
+- `dependenciesInfo { includeInApk = false; includeInBundle = false }`: Der mit einem
+  Google-Schlüssel verschlüsselte Abhängigkeitsblock ist nicht nachprüfbar.
+- `distributionSha256Sum` im Gradle-Wrapper, Actions per Commit-SHA.
+- CI bei jedem Push/PR; Release-Workflow nur bei Tags `v*`. Er prüft Tag gegen `versionName`,
+  baut ohne Cache, signiert **optional** (nur wenn Secrets gesetzt sind) nachträglich mit
+  `apksigner` (v2 + v3) und legt einen **Release-Entwurf** an. Veröffentlichen ist ein manueller
+  Schritt.
+- Die unsignierte APK wird immer mitgeliefert; `tools/release/compare-apks.sh` vergleicht den
+  Inhalt ohne Signatur.
+
+**Alternativen:** Signatur über Gradle-`signingConfig` mit Passwörtern aus Umgebungsvariablen
+(verworfen: Gradle würde Signaturdaten in Build-Zwischenständen halten und die unsignierte,
+vergleichbare APK fiele weg); automatisch veröffentlichte Releases (verworfen: Veröffentlichung
+nur mit ausdrücklicher Zustimmung des Maintainers).
+
+**Folgen:** Reproduzierbar ist die APK bei gleicher Werkzeugkette (JDK 21, SDK/NDK/CMake laut
+`CONTRIBUTING.md`, Linux x86-64). `META-INF/version-control-info.textproto` enthält den
+Git-Commit; nachgebaut wird deshalb aus einem Git-Checkout des Tags. Ohne Secrets enthält der
+Entwurf nur die unsignierte APK, die Android nicht installiert.

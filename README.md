@@ -18,8 +18,23 @@ tablets with a physical keyboard and mouse.
 > (O-16), so whether Android allows PRoot on the device is still open – see
 > [Limitations](#limitations).
 
-The project documentation in `docs/`, `ARCHITECTURE.md`, `ROADMAP.md` and `SECURITY.md` is in
-German.
+**Using the app:** see the [user guide](docs/USER-GUIDE.md) (installation, setup, terminal,
+desktop, backups, troubleshooting). **Developing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
+The project documentation in `docs/`, `ARCHITECTURE.md`, `ROADMAP.md`, `SECURITY.md` and
+`TESTING.md` is in German.
+
+## Download
+
+No release has been published yet. Releases will appear on the GitHub Releases page with a signed
+APK for `arm64-v8a` and a `SHA256SUMS` file. Check the APK before installing:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Builds are reproducible: you can rebuild a release from its tag and compare it with the published
+APK (see [CONTRIBUTING.md](CONTRIBUTING.md#reproducible-builds)). Every CI run also provides an
+unsigned release APK and a debug APK as build artifacts.
 
 ## Goals
 
@@ -192,6 +207,9 @@ The app does not pretend otherwise; `PackageCompatibility` lists the limits per 
 
 | Document | Contents |
 |---|---|
+| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | Installing the APK, Arch Linux ARM setup, terminal, KDE applications desktop, backups, limitations, troubleshooting |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, build, reproducible builds, release process and signing |
+| [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, process model, graphics/input path, directory layout |
 | [TESTING.md](TESTING.md) | What was tested where, bugs found, tests that need the real tablet (German) |
 | [ROADMAP.md](ROADMAP.md) | Phases with acceptance criteria ("gates") |
@@ -232,6 +250,8 @@ The app does not pretend otherwise; `PackageCompatibility` lists the limits per 
 ├── third_party/            PRoot (GPL-2.0+), talloc (LGPL-3.0+), Termux terminal (GPLv3/Apache-2.0), Nerd Font (OFL)
 ├── tools/probe/            aether-probe (C): measures Android limits on the device
 ├── tools/runtime-e2e/      Host end-to-end test (real Arch rootfs, qemu-user)
+├── tools/release/          CI/release scripts: SDK packages, checksums, signing, APK comparison
+├── .github/workflows/      CI (android.yml) and draft releases for tags (release.yml)
 └── docs/                   Feasibility, risks, decisions, open issues, tests
 ```
 
@@ -239,11 +259,14 @@ Modules and dependencies in detail: [ARCHITECTURE.md](ARCHITECTURE.md#8-modulstr
 
 ## Building
 
-Requirements: JDK 21 and an Android SDK with `platforms;android-37.2`, `ndk;30.0.16248370` and
-`cmake;4.1.2`. Point to the SDK with `sdk.dir` in `local.properties` or with `ANDROID_HOME`.
+Requirements: JDK 21 and an Android SDK with `platforms;android-37.2`, `build-tools;36.0.0`,
+`ndk;30.0.16248370` and `cmake;4.1.2` (`tools/release/install-sdk-packages.sh` installs them).
+Point to the SDK with `sdk.dir` in `local.properties` or with `ANDROID_HOME`. Details, the
+release process and the reproducibility check are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
 ./gradlew assembleDebug          # APK: app/build/outputs/apk/debug/
+./gradlew assembleRelease        # unsigned, reproducible release APK
 ./gradlew test                   # all unit tests (JVM)
 ./gradlew lint                   # Android Lint (including dependent modules)
 ./gradlew assembleDebugAndroidTest   # build device tests
