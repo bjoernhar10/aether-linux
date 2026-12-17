@@ -193,6 +193,7 @@ The app does not pretend otherwise; `PackageCompatibility` lists the limits per 
 | Document | Contents |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, process model, graphics/input path, directory layout |
+| [TESTING.md](TESTING.md) | What was tested where, bugs found, tests that need the real tablet (German) |
 | [ROADMAP.md](ROADMAP.md) | Phases with acceptance criteria ("gates") |
 | [docs/FEASIBILITY.md](docs/FEASIBILITY.md) | Research: sandbox, SELinux, W^X, ptrace, processes, Android 16, ARM64, rootfs – with sources |
 | [docs/RISKS.md](docs/RISKS.md) | Technical risks, mitigations and alternatives |

@@ -222,4 +222,37 @@ class RfbClientTest {
     private companion object {
         const val REFERENCE_PASSWD_HEX = "babb224907e3f164"
     }
+
+    @Test
+    fun `Rechteck ausserhalb des Bildpuffers ist ein Protokollfehler`() {
+        listOf(
+            // Raw 4×1 an (126,0) in 128×64 – ragt über den rechten Rand
+            { o: DataOutputStream -> o.writeShort(126); o.writeShort(0); o.writeShort(4); o.writeShort(1); o.writeInt(0); o.write(ByteArray(16)) },
+            // CopyRect mit Quelle außerhalb
+            { o: DataOutputStream -> o.writeShort(0); o.writeShort(0); o.writeShort(8); o.writeShort(8); o.writeInt(1); o.writeShort(200); o.writeShort(0) },
+            // ZRLE mit absurder Datenlänge (würde 2 GiB allozieren)
+            { o: DataOutputStream -> o.writeShort(0); o.writeShort(0); o.writeShort(8); o.writeShort(8); o.writeInt(16); o.writeInt(Int.MAX_VALUE) },
+            // Zeiger 4000×4000
+            { o: DataOutputStream -> o.writeShort(0); o.writeShort(0); o.writeShort(4000); o.writeShort(4000); o.writeInt(RfbClient.ENC_CURSOR) },
+        ).forEach { rect ->
+            val p = Pipe()
+            val rec = Recorder()
+            val server = thread { serverHandshake(p, "pw", 128, 64) }
+            val client = RfbClient(p.clientIn, p.clientOut, "pw", rec)
+            var error: Throwable? = null
+            val t = thread {
+                try {
+                    client.handshake(); client.run()
+                } catch (e: Throwable) {
+                    error = e
+                }
+            }
+            server.join(5000)
+            assertEquals("size 128x64", rec.next())
+            p.serverOut.apply { writeByte(0); writeByte(0); writeShort(1); rect(this); flush() }
+            t.join(5000)
+            assertTrue("erwartet IOException, war $error", error is java.io.IOException)
+            client.close()
+        }
+    }
 }

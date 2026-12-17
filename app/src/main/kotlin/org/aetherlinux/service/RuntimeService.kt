@@ -39,14 +39,22 @@ class RuntimeService : Service() {
             (application as AetherApplication).container.desktopManager.stop()
             (application as AetherApplication).container.instanceManager.stopAllAutostarts()
         }
-        if (!tracker.isActive()) {
-            stopSelf()
-            return START_NOT_STICKY
+        // Nach startForegroundService() muss startForeground() immer folgen – auch wenn die
+        // Anforderung inzwischen freigegeben wurde. Ein Stopp davor beendet die App (AOSP ActiveServices).
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(this, tracker.description()),
+                // Vor Android 14 gibt es den Typ nicht; ServiceCompat ignoriert ihn dort.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        } catch (e: IllegalStateException) {
+            Log.w("AetherForeground", "startForeground nicht erlaubt", e)
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(this, tracker.description()),
-            // Vor Android 14 gibt es den Typ nicht; ServiceCompat ignoriert ihn dort.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        if (!tracker.onServiceStarted()) stopSelf()
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        (application as AetherApplication).container.foregroundTracker.onServiceStopped()
+        super.onDestroy()
     }
 
     companion object {
@@ -85,6 +93,9 @@ class RuntimeService : Service() {
 class ForegroundTracker(private val context: Context) : ForegroundRequests {
     private val keys = LinkedHashSet<String>()
 
+    /** Hat der Dienst startForeground() schon aufgerufen? Erst dann darf er von außen gestoppt werden. */
+    private var serviceStarted = false
+
     @Synchronized override fun acquire(key: String) {
         val wasEmpty = keys.isEmpty()
         if (!keys.add(key)) return
@@ -103,7 +114,21 @@ class ForegroundTracker(private val context: Context) : ForegroundRequests {
 
     @Synchronized override fun release(key: String) {
         if (!keys.remove(key)) return
-        if (keys.isEmpty()) context.stopService(Intent(context, RuntimeService::class.java)) else updateNotification()
+        when {
+            keys.isNotEmpty() -> updateNotification()
+            // Noch nicht im Vordergrund: Der Dienst beendet sich nach startForeground() selbst.
+            serviceStarted -> context.stopService(Intent(context, RuntimeService::class.java))
+        }
+    }
+
+    /** Vom Dienst nach startForeground(); false = keine Anforderung mehr, der Dienst stoppt sich. */
+    @Synchronized fun onServiceStarted(): Boolean {
+        serviceStarted = keys.isNotEmpty()
+        return serviceStarted
+    }
+
+    @Synchronized fun onServiceStopped() {
+        serviceStarted = false
     }
 
     @Synchronized fun isActive(): Boolean = keys.isNotEmpty()

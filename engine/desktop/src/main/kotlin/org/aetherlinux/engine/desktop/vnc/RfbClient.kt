@@ -208,11 +208,13 @@ class RfbClient(
             val w = inp.readUnsignedShort()
             val h = inp.readUnsignedShort()
             val encoding = inp.readInt()
+            if (encoding == ENC_RAW || encoding == ENC_COPYRECT || encoding == ENC_ZRLE) checkBounds(x, y, w, h)
             when (encoding) {
                 ENC_RAW -> { readRaw(x, y, w, h); dirty = Rect(x, y, w, h).union(dirty) }
                 ENC_COPYRECT -> {
                     val sx = inp.readUnsignedShort()
                     val sy = inp.readUnsignedShort()
+                    checkBounds(sx, sy, w, h)
                     synchronized(framebuffer.lock) { framebuffer.copyRect(sx, sy, x, y, w, h) }
                     dirty = Rect(x, y, w, h).union(dirty)
                 }
@@ -225,6 +227,12 @@ class RfbClient(
             }
         }
         dirty?.let(listener::onFrame)
+    }
+
+    /** Rechtecke außerhalb des Bildpuffers würden fremde Zeilen überschreiben oder abstürzen. */
+    private fun checkBounds(x: Int, y: Int, w: Int, h: Int) {
+        val fb = framebuffer
+        if (x + w > fb.width || y + h > fb.height) throw IOException("Rechteck ${w}x$h+$x+$y außerhalb ${fb.width}x${fb.height}")
     }
 
     private fun resizeFramebuffer(w: Int, h: Int) {
@@ -275,9 +283,10 @@ class RfbClient(
     }
 
     private fun readCursor(hotX: Int, hotY: Int, w: Int, h: Int) {
-        val pixels = ByteArray(w * h * 4).also { inp.readFully(it) }
+        if (w > MAX_CURSOR || h > MAX_CURSOR) throw IOException("Zeiger ${w}x$h zu groß")
+        val pixels = readBytes(w * h * 4, w * h * 4)
         val maskRow = (w + 7) / 8
-        val mask = ByteArray(maskRow * h).also { inp.readFully(it) }
+        val mask = readBytes(maskRow * h, maskRow * h)
         val argb = IntArray(w * h) { i ->
             val px = i % w
             val py = i / w
@@ -295,7 +304,8 @@ class RfbClient(
 
     private fun readZrle(x: Int, y: Int, w: Int, h: Int) {
         val length = inp.readInt()
-        val data = ByteArray(length).also { inp.readFully(it) }
+        // Obergrenze: unkomprimierte Kacheln plus zlib-Aufschlag.
+        val data = readBytes(length, w * h * 4 + (1 shl 20))
         zrleBuffer.feed(data)
         val z = zrleBuffer
         var ty = y
@@ -359,11 +369,12 @@ class RfbClient(
         inp.skipBytes(3)
         val length = inp.readInt()
         if (length >= 0) {
-            val bytes = ByteArray(length).also { inp.readFully(it) }
+            val bytes = readBytes(length, MAX_CLIPBOARD)
             listener.onClipboard(String(bytes, Charsets.ISO_8859_1))
             return
         }
-        val payload = ByteArray(-length).also { inp.readFully(it) }
+        val payload = readBytes(-length, MAX_CLIPBOARD + 4)
+        if (payload.size < 4) throw IOException("Zwischenablage-Nachricht zu kurz")
         val flags = ((payload[0].toInt() and 0xFF) shl 24) or ((payload[1].toInt() and 0xFF) shl 16) or
             ((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF)
         when {
@@ -371,7 +382,7 @@ class RfbClient(
                 extendedClipboard = true
                 write {
                     // Eigene Fähigkeiten: nur Text, max. 10 MiB
-                    val caps = ByteArrayOutputStream().apply { DataOutputStream(this).writeInt(10 shl 20) }.toByteArray()
+                    val caps = ByteArrayOutputStream().apply { DataOutputStream(this).writeInt(MAX_CLIPBOARD) }.toByteArray()
                     writeExtendedClipboard(it, EXT_CAPS or EXT_TEXT or EXT_REQUEST or EXT_PEEK or EXT_NOTIFY or EXT_PROVIDE, caps)
                 }
             }
@@ -414,7 +425,13 @@ class RfbClient(
     private fun readString(): String {
         val length = inp.readInt()
         if (length !in 0..(1 shl 20)) throw IOException("ungültige Zeichenkettenlänge $length")
-        return String(ByteArray(length).also { inp.readFully(it) }, Charsets.UTF_8)
+        return String(readBytes(length, MAX_STRING), Charsets.UTF_8)
+    }
+
+    /** Liest genau [length] Byte; Längen vom Server werden vor der Allokation begrenzt. */
+    private fun readBytes(length: Int, max: Int): ByteArray {
+        if (length !in 0..max) throw IOException("Länge $length außerhalb 0..$max")
+        return ByteArray(length).also { inp.readFully(it) }
     }
 
     private inline fun write(block: (DataOutputStream) -> Unit) {
@@ -486,6 +503,11 @@ class RfbClient(
             ENC_EXTENDED_DESKTOP_SIZE, ENC_DESKTOP_SIZE, ENC_LAST_RECT, ENC_CURSOR, ENC_EXTENDED_CLIPBOARD,
         )
 
+        /** Angekündigte und durchgesetzte Grenze der Zwischenablage (10 MiB). */
+        const val MAX_CLIPBOARD = 10 shl 20
+        private const val MAX_STRING = 64 shl 10
+        private const val MAX_CURSOR = 256
+
         const val MIN_SIZE = 320
         const val MAX_SIZE = 8192
 
@@ -519,6 +541,10 @@ class RfbClient(
                 val n = i.inflate(b)
                 if (n == 0 && (i.needsInput() || i.needsDictionary())) break
                 out.write(b, 0, n)
+                if (out.size() > MAX_CLIPBOARD + 4) {
+                    i.end()
+                    throw IOException("Zwischenablage größer als ${MAX_CLIPBOARD shr 20} MiB")
+                }
             }
             i.end()
             return out.toByteArray()

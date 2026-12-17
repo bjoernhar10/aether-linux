@@ -50,6 +50,10 @@ class VncConnection(
                 error = e.message ?: e.javaClass.simpleName
                 Log.w(TAG, "VNC-Verbindung beendet", e)
             }
+        } catch (e: RuntimeException) {
+            // Programmfehler im Protokoll-Code darf nicht die ganze App beenden (eigener Thread).
+            error = e.message ?: e.javaClass.simpleName
+            Log.e(TAG, "VNC-Protokollfehler", e)
         } finally {
             closeQuietly()
             onState(Status.Disconnected(error))

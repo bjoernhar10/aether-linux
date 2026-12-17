@@ -1,6 +1,7 @@
 package org.aetherlinux.di
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.aetherlinux.compat.AndroidDeviceFactsCollector
@@ -65,7 +66,11 @@ class DefaultAppContainer(context: Context) : AppContainer {
     private val appContext = context.applicationContext
 
     override val dispatchers: DispatcherProvider = DefaultDispatcherProvider
-    override val applicationScope = CoroutineScope(SupervisorJob() + dispatchers.default)
+    // Letztes Netz: Fehler einer Hintergrundaufgabe protokollieren statt die App zu beenden.
+    override val applicationScope = CoroutineScope(
+        SupervisorJob() + dispatchers.default +
+            CoroutineExceptionHandler { _, e -> android.util.Log.e("Aether", "Unbehandelter Fehler im Hintergrund", e) },
+    )
     override val paths: AppPaths = AppPaths.from(appContext)
     override val storageInfo: StorageInfo = StatFsStorageInfo()
     override val processSupervisor = ProcessSupervisor()

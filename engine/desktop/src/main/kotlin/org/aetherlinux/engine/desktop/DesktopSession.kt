@@ -7,6 +7,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -114,8 +115,18 @@ class DesktopSession(
         )
         val bindings = listOf(Binding(displayDirectory.path, DesktopSupport.GUEST_DISPLAY_DIR))
         job = scope.launch {
+            // Vorbereitung im Gast (Sperre durch Sicherung, resolv.conf, Hilfsskripte) kann
+            // scheitern; das ist ein Startfehler, keine ungefangene Ausnahme im App-Scope.
+            val events = try {
+                env.stream(command, Duration.INFINITE, bindings, loopbackOnly = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = DesktopState.Failed("Start fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")
+                return@launch
+            }
             val watcher = launch { awaitReady(mode) }
-            env.stream(command, Duration.INFINITE, bindings, loopbackOnly = true).collect { event ->
+            events.collect { event ->
                 when (event) {
                     is ProcessEvent.Stdout -> append(event.line)
                     is ProcessEvent.Stderr -> append(event.line)

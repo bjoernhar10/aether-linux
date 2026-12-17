@@ -678,3 +678,24 @@ und belegen nur die **Funktion**. Zeiten unter Emulation sind kein Benchmark fü
 - **Nicht gemessen** (O-57): CPU-Last, RAM, Akkuverbrauch, Startzeit von Instanz und Desktop,
   Terminal- und VNC-Latenz, Rendering- und Dateisystemleistung auf dem Gerät, jeweils pro
   Profil.
+
+### T-43 Gesamtprüfung: alle Host-E2E-Suiten, vier behobene Fehler
+
+Übersicht und Einordnung in [TESTING.md](../TESTING.md). Alles auf dem Host (PRoot + qemu-user),
+nicht auf dem Tablet.
+
+- Frische Erstinstallation in leerem Verzeichnis (`ArchEndToEndTest`): 829 MB vom Spiegel de3,
+  Signatur geprüft, 6 Einrichtungsschritte, Selbsttest 9/9, 4 min 26 s.
+- Vorhandene Instanz: `ArchEndToEndTest` bestanden, `SetupPipelineEndToEndTest` (Desktop)
+  bestanden, `GuestPtyEndToEndTest` 4/4, `DesktopEndToEndTest` 5/5 (nach den Korrekturen erneut
+  ausgeführt), `InstanceBackupEndToEndTest` bestanden (Sicherung 5 129 MiB → 2 321 MiB in 169 s,
+  Prüfung 18 s, Wiederherstellung 24 s, Bäume identisch).
+- Behoben, jeweils mit Test, der ohne Korrektur rot war:
+  - F-1: VNC-Rechtecke außerhalb des Bildpuffers → `IOException` statt Absturz bzw. stiller
+    Überschreibung.
+  - F-2: Obergrenzen für Längen vom Server vor der Allokation.
+  - F-3: Startfehler der Desktop-Sitzung → `Failed` statt ungefangener Ausnahme; Fehlerhandler
+    im App-Scope.
+  - F-4: Foreground Service ruft vor dem Stoppen immer `startForeground()` auf.
+- Neu: `DesktopSessionFailureTest`, `ForegroundTrackerTest`, zwei Fälle in `RfbClientTest`,
+  `ForegroundLifecycleInstrumentedTest` (nur kompiliert, kein Gerät).
