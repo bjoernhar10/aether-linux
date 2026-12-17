@@ -107,13 +107,16 @@ fun DiagnosticsContent(viewModel: DiagnosticsViewModel, modifier: Modifier = Mod
         Text(
             "Der Diagnosebericht hilft bei Fehlermeldungen. Er enthält App-Version, Gerät und Android-Version, " +
                 "die Kompatibilitätsprüfung, Installationsstand und -protokolle der Instanzen, Desktop-Protokolle, " +
-                "Absturzberichte und das Android-Log dieser App.",
+                "Absturzberichte und das Android-Log dieser App. Läuft der Desktop, kommt die Desktop-Diagnose dazu: " +
+                "Umgebung, Prozesse, Sockets, Bibliotheken und ein Starttest von xterm, Konsole, Dolphin, Kate und " +
+                "qtdiag6 – deren Fenster öffnen sich dabei kurz im Desktop und werden wieder geschlossen.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
             "Nicht enthalten sind Instanz-Konfiguration (Umgebungsvariablen, Autostart-Skript), Dateien aus Linux " +
                 "und Konten. Werte hinter „password=“, „token:“ usw. werden geschwärzt. Der Bericht wird nur gespeichert, " +
-                "nicht gesendet – bitte vor dem Teilen durchsehen. Das Erstellen dauert einige Sekunden.",
+                "nicht gesendet – bitte vor dem Teilen durchsehen. Das Erstellen dauert einige Sekunden, mit laufendem " +
+                "Desktop bis zu einige Minuten.",
             style = MaterialTheme.typography.bodySmall,
         )
         Text(

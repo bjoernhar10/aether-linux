@@ -41,6 +41,9 @@ class ArchConfigurator(
         if (files.readText(DesktopSupport.GUEST_PATH) != DesktopSupport.GUEST_SCRIPT) {
             files.writeText(DesktopSupport.GUEST_PATH, DesktopSupport.GUEST_SCRIPT, 0b111_101_101)
         }
+        if (files.readText(DesktopSupport.PROFILE_PATH) != DesktopSupport.PROFILE_SCRIPT) {
+            files.writeText(DesktopSupport.PROFILE_PATH, DesktopSupport.PROFILE_SCRIPT)
+        }
     }
 
     /**

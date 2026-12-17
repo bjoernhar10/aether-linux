@@ -92,6 +92,10 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E8 | Profil „Akku sparen“, Desktop neu starten; dann „Leistung“ | Auflösung/Bildrate ändern sich sichtbar |
 | E9 | *Einstellungen → Desktop → Audio-Brücke* einschalten, Desktop neu starten, in Konsole `paplay /usr/share/sounds/freedesktop/stereo/bell.oga` (ggf. `pacman -S sound-theme-freedesktop`) | Ton aus dem Tablet |
 | E10 | „Beenden“ in der Desktop-Leiste | Desktop weg; Instanzansicht zeigt keine Desktop-Prozesse mehr |
+| E11 | Ab 0.1.0-alpha.2: Desktop starten, **danach** einen neuen Terminal-Tab öffnen, `echo $DISPLAY`, dann `konsole &`, `dolphin &`, `kate &` | `:1`; die Fenster erscheinen im Desktop ([DESKTOP-ANALYSE.md](DESKTOP-ANALYSE.md) §3) |
+| E12 | Dieselben Programme aus dem Menü „Aether Linux“ und der tint2-Leiste starten; Zeit bis zum Fenster notieren | Fenster erscheinen – falls nicht: E13 |
+| E13 | Bei laufendem Desktop: *Einstellungen → Diagnosebericht exportieren* (dauert bis zu einige Minuten; Fenster öffnen und schließen sich kurz) | Abschnitt „Desktop-Diagnose“ mit Starttest für xterm, Konsole, Dolphin, Kate, qtdiag6 – **Bericht bitte zurückschicken** |
+| E14 | Optional vorher als root `pacman -S xterm xorg-xwininfo`, dann E13 wiederholen | Starttest prüft auch Fenster und xterm (trennt X11- von Qt-Fehlern) |
 
 ## F – Maus, Touchpad, Touch
 

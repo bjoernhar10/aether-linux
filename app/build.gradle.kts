@@ -11,8 +11,8 @@ android {
         applicationId = "org.aetherlinux"
         // versionCode steigt nur: Frühere Test-APKs hatten 2 (0.2.0-phase2); Android
         // installiert ein Update nur mit höherem versionCode.
-        versionCode = 3
-        versionName = "0.1.0-alpha.1"
+        versionCode = 4
+        versionName = "0.1.0-alpha.2"
     }
 
     buildTypes {

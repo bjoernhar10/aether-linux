@@ -194,6 +194,7 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 | Name resolution fails in the guest | Set custom DNS servers in the instance configuration |
 | Processes disappear, terminal ends with "killed" | Probably the phantom process limit or battery optimisation. Allow unrestricted battery use for the app, run fewer processes in parallel; on some devices the developer option "Disable child process restrictions" helps |
 | Desktop stays black or does not start | Check "Desktop-Pakete installiert" in the Desktop section and reinstall if needed; try the Battery Saver profile for a lower resolution |
+| `konsole`/`dolphin`/`kate` typed in a terminal tab does not open a window | Start the desktop first, then open a **new** terminal tab (it picks up `DISPLAY` and the session's D-Bus); in an already open tab run `. /etc/profile.d/aether-desktop.sh`. The window appears in the desktop viewer |
 | Keyboard shortcut does not reach the program | Some combinations (e.g. Meta/Alt+Tab) are taken by Android or the device UI before the app sees them |
 
 The self-test (Linux-Instanzen → instance → "Selbsttest") checks the most important functions and
@@ -202,7 +203,9 @@ its result can be shared as text for a bug report.
 For bug reports, export a **diagnostics report**: "Einstellungen" → "Diagnosebericht" →
 "Diagnosebericht exportieren …". It saves a text file (via the Android file picker) with the app
 and Android version, the compatibility check, setup and desktop logs, crash reports and the app's
-own Android log. Instance configuration (environment variables, autostart script) is not included,
+own Android log. While the desktop is running, the report also contains a desktop diagnosis
+with a launch test of xterm, Konsole, Dolphin, Kate and `qtdiag6` (their windows open and close
+briefly; this takes up to a few minutes). Instance configuration (environment variables, autostart script) is not included,
 and values after `password=` or `token:` are redacted. Read it before sharing. No ADB is needed;
 if the app crashed, open it again and export the report – the crash is stored. Aether Linux collects no data on its own;
 nothing is sent anywhere unless you share it yourself.

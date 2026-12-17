@@ -83,5 +83,27 @@ class DesktopSupportTest {
         val helper = File(root, DesktopSupport.GUEST_PATH)
         assertEquals(DesktopSupport.GUEST_SCRIPT, helper.readText())
         assertTrue(helper.canExecute())
+        assertEquals(DesktopSupport.PROFILE_SCRIPT, File(root, DesktopSupport.PROFILE_PATH).readText())
+    }
+
+    /** Login-Shell eines Terminal-Tabs: übernimmt die veröffentlichte Sitzungsumgebung, überschreibt aber kein DISPLAY. */
+    private fun loginDisplay(home: File, display: String?): String {
+        val profile = tmp.newFile().apply { writeText(DesktopSupport.PROFILE_SCRIPT) }
+        val pb = ProcessBuilder("bash", "-c", ". '${profile.path}'; echo \"${'$'}DISPLAY|${'$'}DBUS_SESSION_BUS_ADDRESS\"")
+        pb.environment().apply { clear(); put("HOME", home.path); display?.let { put("DISPLAY", it) } }
+        val p = pb.start()
+        assertTrue(p.waitFor(30, TimeUnit.SECONDS))
+        return p.inputStream.bufferedReader().readText().trim()
+    }
+
+    @Test
+    fun `Profil übernimmt die Sitzungsumgebung nur ohne eigenes DISPLAY`() {
+        assumeTrue(hasBash())
+        val home = tmp.newFolder("home")
+        assertEquals("|", loginDisplay(home, null))
+        File(home, ".local/state/aether-desktop").apply { mkdirs() }.resolve("env")
+            .writeText("export DISPLAY=:1\nexport DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-x\\,guid=1\n")
+        assertEquals(":1|unix:path=/tmp/dbus-x,guid=1", loginDisplay(home, null))
+        assertEquals(":7|", loginDisplay(home, ":7"))
     }
 }

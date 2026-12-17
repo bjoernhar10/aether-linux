@@ -10,6 +10,26 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] – 2026-12-17
+
+Test build after the first feedback from the reference tablet. Analysis:
+[docs/DESKTOP-ANALYSE.md](docs/DESKTOP-ANALYSE.md).
+
+### Fixed
+
+- Graphical programs started from a terminal tab (`konsole`, `dolphin`, `kate`) failed: each tab
+  is its own PRoot process tree without `DISPLAY`, X cookie or D-Bus address of the desktop
+  session (Qt aborted, or "Authorization required"). The desktop session now publishes its
+  environment to `~/.local/state/aether-desktop/env` (0600, removed when the session ends), and
+  `/etc/profile.d/aether-desktop.sh` loads it in login shells opened afterwards.
+
+### Added
+
+- Desktop diagnosis in the diagnostics report (while the desktop runs): session environment,
+  processes and count (phantom limit), X11 sockets, X server and D-Bus state, Qt platform
+  plugins, missing shared libraries, session and Xvnc logs, and a launch test of xterm, Konsole,
+  Dolphin, Kate and `qtdiag6` with their real output.
+
 ## [0.1.0-alpha.1] – 2026-12-17
 
 First alpha for testing on the reference tablet. **Never run on an Android device yet**; every

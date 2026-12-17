@@ -15,6 +15,18 @@ object DesktopSupport {
     /** Gastpfad des Display-Verzeichnisses (Bind-Mount eines App-Verzeichnisses). */
     const val GUEST_DISPLAY_DIR = "/run/aether-display"
 
+    /** Login-Shells übernehmen die Umgebung einer laufenden Sitzung (GUI-Programme aus dem Terminal). */
+    const val PROFILE_PATH = "etc/profile.d/aether-desktop.sh"
+
+    val PROFILE_SCRIPT = """
+        |# Von Aether Linux erzeugt – wird bei jedem Start überschrieben.
+        |# Läuft eine Desktop-Sitzung, übernimmt die Shell deren DISPLAY, XAUTHORITY und
+        |# D-Bus-Adresse, damit grafische Programme auch aus dem Terminal starten.
+        |if [ -z "${'$'}{DISPLAY:-}" ] && [ -r "${'$'}HOME/.local/state/aether-desktop/env" ]; then
+        |    . "${'$'}HOME/.local/state/aether-desktop/env"
+        |fi
+        |""".trimMargin()
+
     val GUEST_SCRIPT: String by lazy {
         val stream = DesktopSupport::class.java.getResourceAsStream("aether-desktop.sh")
             ?: error("aether-desktop.sh fehlt in den Ressourcen")

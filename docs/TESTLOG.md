@@ -738,3 +738,27 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
   `extractNativeLibs=true`, Debug-Signatur (v2) gültig, SHA-256 im Release-Dokument. Nicht
   installiert (kein Gerät).
 - Nicht ausgeführt: Diagnosebericht auf einem Gerät (Sammeln, `logcat`, SAF-Export).
+
+
+### T-46 Desktop: GUI-Programme starten nicht (0.1.0-alpha.2) – Host, nicht Zielgerät
+
+- Nachgestellt mit Host-PRoot und Arch Linux ARM unter qemu-user, Aufrufparameter wie in der App
+  (`--sysvipc`, `--link2symlink`, `-L`, `-p`, `--kill-on-exit`, Bindungen `/dev`, `/proc`, `/sys`,
+  `/dev/shm`). Laufende Desktop-Sitzung und ein zweiter PRoot-Prozessbaum wie ein Terminal-Tab:
+  - `kate` ohne `DISPLAY` → SIGABRT (Qt ohne Display); `DISPLAY=:1 kate` → „Authorization
+    required, but no authorization protocol specified“.
+  - Mit `DISPLAY`, `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS` der Sitzung → Kate-Fenster.
+- Nach dem Fix: `bash --login` im Tab-gleichen Aufruf ohne Display-Bindung → `DISPLAY=:1`,
+  Konsole- und Dolphin-Fenster (`xwininfo`). Beim Beenden werden `env` und `xauthority`
+  gelöscht; 0 Gast-Prozesse bleiben übrig.
+- `aether-desktop diagnose` mit laufender Sitzung: Starttest Konsole, Dolphin und Kate je
+  Fenster nach 2–3 s, `qtdiag6 -platform xcb` Exit 0 (Qt 6.12.1 auf xcb), xterm „nicht
+  installiert“. Ohne Sitzung: Starttest übersprungen, Exit 0.
+- `DesktopEndToEndTest` mit dem neuen Skript: 5/5. Vollbuild `test lint assembleDebug`:
+  405 Tests, 9 übersprungen, 0 Fehler (neu: Profil-Test in `DesktopSupportTest`); Lint
+  unverändert 27 Hinweise.
+- Debug-APK 0.1.0-alpha.2: versionCode 4, `arm64-v8a`, gleiches Debug-Zertifikat wie alpha.1,
+  SHA-256 in `docs/releases/0.1.0-alpha.2.md`. Nicht installiert (kein Gerät).
+- Nicht ausgeführt: alles auf dem Gerät, insbesondere der Start aus dem Desktop-Menü auf dem
+  Tablet und die Phantom-Prozess-Grenze unter Last.
+

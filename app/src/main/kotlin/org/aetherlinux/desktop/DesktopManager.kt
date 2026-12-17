@@ -24,6 +24,7 @@ import org.aetherlinux.rootfs.DesktopSupport
 import org.aetherlinux.runtime.api.GuestCommand
 import org.aetherlinux.runtime.api.GuestUser
 import org.aetherlinux.runtime.linux.PackageProfiles
+import org.aetherlinux.runtime.proot.Binding
 import org.aetherlinux.storage.AppPaths
 
 /**
@@ -83,6 +84,33 @@ class DesktopManager(
         return DesktopCheck.parse(result.stdout)
     }
 
+    /**
+     * Desktop-Diagnose im Gast (`aether-desktop diagnose`) gegen die laufende Sitzung: Umgebung,
+     * Prozesse, Sockets, Qt-Plugins, fehlende Bibliotheken, Sitzungsprotokoll und ein Starttest
+     * (xterm, Konsole, Dolphin, Kate, qtdiag6). Läuft wie ein Terminal-Tab in einem eigenen
+     * PRoot-Prozessbaum, mit dem Display-Verzeichnis eingebunden.
+     */
+    suspend fun diagnose(): List<String> {
+        val active = _active.value
+        if (active == null || active.session.state.value !is DesktopState.Running) {
+            return listOf("Keine laufende Desktop-Sitzung – für den Starttest grafischer Programme zuerst den Desktop starten.")
+        }
+        val command = GuestCommand(
+            listOf(DesktopSupport.GUEST_COMMAND, "diagnose"),
+            active.user,
+            environment = mapOf("AETHER_DISPLAY_DIR" to DesktopSupport.GUEST_DISPLAY_DIR),
+        )
+        val bindings = listOf(Binding(paths.displayDir(active.instanceId).path, DesktopSupport.GUEST_DISPLAY_DIR))
+        val result = linux.environment(active.instanceId).run(command, DIAGNOSE_TIMEOUT, bindings)
+        return buildList {
+            add("Instanz ${active.instanceId}, Benutzer ${active.user.name}, Exit ${result.exitCode}" + if (result.timedOut) " (Zeitüberschreitung)" else "")
+            result.launchError?.let { add("Start fehlgeschlagen: $it") }
+            addAll(result.stdout)
+            if (result.stderr.isNotEmpty()) add("-- stderr:")
+            addAll(result.stderr.takeLast(100))
+        }
+    }
+
     /** Installationsskript (pacman) für die Desktop-Pakete, optional mit Audio-Brücke. */
     fun installScript(audio: Boolean): String =
         PackageProfiles.installScript(PackageProfiles.DESKTOP.packages + if (audio) PackageProfiles.DESKTOP_AUDIO.packages else emptyList())
@@ -124,5 +152,8 @@ class DesktopManager(
 
     private companion object {
         const val FOREGROUND_KEY = "desktop"
+
+        /** Fünf Programme zu je höchstens 45 s plus Prüfungen. */
+        val DIAGNOSE_TIMEOUT = 6.minutes
     }
 }

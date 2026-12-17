@@ -216,6 +216,7 @@ The app does not pretend otherwise; `PackageCompatibility` lists the limits per 
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [docs/releases/0.1.0-alpha.1.md](docs/releases/0.1.0-alpha.1.md) | Alpha release notes, installation, checksum, confirmed and unconfirmed features, known issues (German) |
 | [docs/HARDWARE-TESTPLAN.md](docs/HARDWARE-TESTPLAN.md) | Test plan for the tablet without ADB (German) |
+| [docs/DESKTOP-ANALYSE.md](docs/DESKTOP-ANALYSE.md) | What the desktop session runs, why GUI programs did not start from the terminal, desktop diagnosis (German) |
 | [docs/AUDIT-ALPHA.md](docs/AUDIT-ALPHA.md) | Final technical audit per area (German) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, process model, graphics/input path, directory layout |
 | [TESTING.md](TESTING.md) | What was tested where, bugs found, tests that need the real tablet (German) |

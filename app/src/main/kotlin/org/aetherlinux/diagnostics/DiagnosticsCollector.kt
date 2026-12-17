@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.aetherlinux.BuildConfig
 import org.aetherlinux.compat.CompatibilityChecker
+import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.diagnostics.DiagnosticsReport.Section
 import org.aetherlinux.diagnostics.DiagnosticsReport.bytes
 import org.aetherlinux.diagnostics.DiagnosticsReport.tail
@@ -24,7 +25,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Sammelt den Diagnosebericht auf Nutzeraktion. Enthält Geräte- und App-Daten, die
- * Kompatibilitätsprüfung, Installationsstand und -protokolle, Desktop-Protokolle,
+ * Kompatibilitätsprüfung, Installationsstand und -protokolle, Desktop-Protokolle, die
+ * Desktop-Diagnose mit Starttest grafischer Programme (nur bei laufender Sitzung),
  * Absturzberichte und das Android-Log der App.
  *
  * Bewusst **nicht** enthalten: Instanz-Konfiguration (Umgebungsvariablen, Autostart-Skript
@@ -39,12 +41,14 @@ class DiagnosticsCollector(
     private val linux: LinuxManager,
     private val compat: CompatibilityChecker,
     private val crashes: CrashLog,
+    private val desktop: DesktopManager,
 ) {
     suspend fun collect(nowMillis: Long = System.currentTimeMillis()): String = withContext(Dispatchers.IO) {
         val sections = buildList {
             add(Section("App und Gerät", device()))
             add(section("Kompatibilitätsprüfung") { compatibility() })
             add(section("Instanzen") { instances() })
+            add(section("Desktop-Diagnose (laufende Sitzung)") { desktop.diagnose() })
             add(Section("Absturzberichte", crashReports()))
             add(Section("Fehler aus Hintergrundaufgaben (errors.log)", crashes.errors().lines().filter { it.isNotEmpty() }.takeLast(400)))
             add(section("Android-Log der App (logcat, nur eigener Prozess)") { logcat() })

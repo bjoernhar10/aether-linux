@@ -4,6 +4,8 @@
 # aether-desktop: grafische Sitzung im Gast.
 #   aether-desktop session   Sitzung starten und bis zum Ende laufen lassen
 #   aether-desktop check     Voraussetzungen prüfen (Ausgabe KEY=VALUE)
+#   aether-desktop diagnose  Desktop-Diagnose (Umgebung, Prozesse, Sockets, Bibliotheken,
+#                            Starttest grafischer Programme gegen die laufende Sitzung)
 #
 # Aufbau: TigerVNC (Xvnc) als X-Server, nur über einen Unix-Socket im
 # Display-Verzeichnis erreichbar (Modus 0600, VNC-Passwort, kein TCP, kein
@@ -20,6 +22,10 @@ set -u
 
 D="${AETHER_DISPLAY_DIR:-/run/aether-display}"
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/aether-desktop"
+# Umgebung der laufenden Sitzung für Shells außerhalb der Sitzung (Terminal-Tabs der App
+# sind eigene PRoot-Prozessbäume ohne DISPLAY und ohne Zugriff auf $D). Gelesen von
+# /etc/profile.d/aether-desktop.sh; enthält das X-Cookie, daher 0600 im Home des Benutzers.
+STATE_DIR="$HOME/.local/state/aether-desktop"
 
 log() { printf '[aether-desktop] %s\n' "$*" >&2; }
 
@@ -192,10 +198,26 @@ EOF
 # ---- innerer Teil (läuft unter dbus-run-session) ---------------------------------
 inner() {
     read_config
+    publish_environment
     if [ "$AUDIO" = 1 ]; then start_audio; fi
     kded6 >> "$D/session.log" 2>&1 &
     tint2 -c "$CONF_DIR/tint2rc" >> "$D/session.log" 2>&1 &
     exec openbox --config-file "$CONF_DIR/openbox-rc.xml"
+}
+
+# Schreibt $STATE_DIR/env (nach dbus-run-session, erst dann ist die Bus-Adresse bekannt).
+publish_environment() {
+    local var
+    mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || { log "$STATE_DIR nicht anlegbar"; return 0; }
+    cp "$XAUTHORITY" "$STATE_DIR/xauthority.new" && mv -f "$STATE_DIR/xauthority.new" "$STATE_DIR/xauthority"
+    {
+        echo "# Von aether-desktop geschrieben: Umgebung der laufenden Desktop-Sitzung."
+        printf 'export XAUTHORITY=%q\n' "$STATE_DIR/xauthority"
+        for var in DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE XDG_CURRENT_DESKTOP KDE_FULL_SESSION \
+            KDE_SESSION_VERSION QT_QPA_PLATFORM XCURSOR_THEME LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER; do
+            printf 'export %s=%q\n' "$var" "${!var:-}"
+        done
+    } > "$STATE_DIR/env.new" && mv -f "$STATE_DIR/env.new" "$STATE_DIR/env"
 }
 
 # Audio-Brücke (optional): PulseAudio ohne Sitzungsmanager und ohne Netzwerk-
@@ -236,7 +258,8 @@ shutdown_session() {
     done
     [ -n "$SESSION_PID" ] && kill -KILL "$SESSION_PID" 2>/dev/null
     [ -n "$XVNC_PID" ] && kill -KILL "$XVNC_PID" 2>/dev/null
-    rm -f "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/pulse.pa" "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}"
+    rm -f "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/pulse.pa" "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}" \
+        "$STATE_DIR/env" "$STATE_DIR/xauthority"
 }
 
 session() {
@@ -247,7 +270,8 @@ session() {
     local missing
     missing=$(check | sed -n 's/^MISSING=//p')
     [ -z "$missing" ] || { log "Fehlende Programme: $missing"; exit 3; }
-    rm -f "$D/ready" "$D/stop" "$D/vnc.sock" "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}"
+    rm -f "$D/ready" "$D/stop" "$D/vnc.sock" "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}" \
+        "$STATE_DIR/env" "$STATE_DIR/xauthority"
     write_defaults
 
     export XDG_RUNTIME_DIR="$D/xdg"
@@ -300,9 +324,119 @@ session() {
     shutdown_session
 }
 
+# ---- Diagnose -------------------------------------------------------------------
+# Läuft in einem eigenen PRoot-Prozessbaum (wie ein Terminal-Tab) mit eingebundenem
+# Display-Verzeichnis. Nur lesend, bis auf den Starttest: der startet jedes Programm
+# mit der veröffentlichten Sitzungsumgebung, wartet auf ein Fenster und beendet es.
+TEST_APPS=(xterm konsole dolphin kate qtdiag6)
+APP_TIMEOUT="${AETHER_DIAG_APP_TIMEOUT:-45}"
+
+section() { printf '\n== %s\n' "$*"; }
+
+window_ids() {  # Fenster-IDs mit WM_CLASS (eine pro Zeile)
+    command -v xwininfo >/dev/null 2>&1 || return 1
+    xwininfo -root -tree 2>/dev/null | sed -n 's/^ *\(0x[0-9a-f]*\) .*(\(".*"\)).*/\1 \2/p'
+}
+
+launch_test() {
+    local app=$1 log pid i rc before after status
+    command -v "$app" >/dev/null 2>&1 || { echo "$app: nicht installiert"; return; }
+    log=$(mktemp) before=$(window_ids | cut -d' ' -f1 | sort)
+    case "$app" in
+        qtdiag6) setsid "$app" -platform xcb > "$log" 2>&1 < /dev/null & ;;
+        *) setsid "$app" > "$log" 2>&1 < /dev/null & ;;
+    esac
+    pid=$! status=""
+    for i in $(seq 1 "$APP_TIMEOUT"); do
+        sleep 1
+        after=$(window_ids | sort | join -v2 <(echo "$before") - 2>/dev/null | grep -i "\"$app\"" | head -1)
+        [ -n "$after" ] && { status="Fenster nach ${i} s: $after"; break; }
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"; rc=$?
+            status="beendet nach ${i} s mit Code $rc"
+            [ "$app" = qtdiag6 ] && [ "$rc" = 0 ] && status="$status (qtdiag6 beendet sich nach der Ausgabe – erwartet)"
+            break
+        fi
+    done
+    if [ -z "$status" ]; then
+        if window_ids >/dev/null; then status="kein Fenster nach ${APP_TIMEOUT} s, Prozess läuft noch"
+        else status="läuft nach ${APP_TIMEOUT} s (Fenster nicht prüfbar: xwininfo fehlt)"; fi
+    fi
+    { kill -TERM -- "-$pid"; sleep 1; kill -KILL -- "-$pid"; wait "$pid"; } 2>/dev/null
+    echo "$app: $status"
+    if [ "$app" = qtdiag6 ]; then grep -m8 -E 'Platform|platform|Qt |xcb|error|Error' "$log" | sed 's/^/    /'
+    else tail -n 25 "$log" | sed 's/^/    /'; fi
+    rm -f "$log"
+}
+
+diagnose() {
+    local env_file="$STATE_DIR/env" app lib n
+    section "Sitzungsumgebung ($env_file)"
+    if [ -r "$env_file" ]; then
+        grep -v '^#' "$env_file" | sed 's/^export //'
+        # shellcheck disable=SC1090
+        . "$env_file"
+    else
+        echo "fehlt – keine laufende Desktop-Sitzung (oder eine ältere App-Version hat sie gestartet)"
+    fi
+    echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-} (im Terminal ungesetzt; Qt nutzt dann /tmp/runtime-$(id -un))"
+    section "Benutzer und Limits"
+    id; ulimit -a 2>&1 | grep -E 'processes|open files|virtual memory|stack'
+    section "Prozesse (alle der App sichtbaren; Android-Phantom-Grenze 32 gilt für alle zusammen)"
+    n=$(ps -e --no-headers 2>/dev/null | wc -l)
+    echo "Anzahl: $n"
+    ps -eo pid,ppid,stat,etime,rss,args --sort=pid 2>&1 | cut -c1-160 | head -100
+    section "X11-Sockets und Display-Verzeichnis"
+    ls -la /tmp/.X11-unix 2>&1
+    ls -la "$D" 2>&1 | grep -v -E 'vnc\.passwd'
+    ls -la "$STATE_DIR" 2>&1
+    section "X-Server"
+    if [ -n "${DISPLAY:-}" ] && command -v xdpyinfo >/dev/null 2>&1; then
+        xdpyinfo 2>&1 | grep -E -m12 'name of display|version number|vendor|dimensions|resolution|depths|number of extensions|MIT-SHM|unable|Authorization'
+        xdpyinfo -queryExtensions 2>&1 | grep -E -m3 'MIT-SHM|GLX|DRI3'
+    elif [ -n "${DISPLAY:-}" ]; then
+        echo "xdpyinfo fehlt (pacman -S xorg-xdpyinfo)"
+    else
+        echo "kein DISPLAY"
+    fi
+    section "D-Bus"
+    if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames 2>&1 |
+            grep -o '"[^"]*"' | tr '\n' ' ' | cut -c1-600; echo
+    else
+        echo "keine Bus-Adresse"
+    fi
+    section "Qt-Plattform-Plugins"
+    ls /usr/lib/qt6/plugins/platforms 2>&1
+    lib=/usr/lib/qt6/plugins/platforms/libqxcb.so
+    [ -e "$lib" ] && { ldd "$lib" 2>&1 | grep -E 'not found' || echo "libqxcb.so: alle Abhängigkeiten gefunden"; }
+    section "Programme und fehlende Bibliotheken"
+    check
+    for app in "${TEST_APPS[@]}" Xvnc openbox tint2 kded6; do
+        if command -v "$app" >/dev/null 2>&1; then
+            lib=$(ldd "$(command -v "$app")" 2>&1 | grep -E 'not found' | tr '\n' ' ')
+            echo "$app: $(command -v "$app")${lib:+ – FEHLEND: $lib}"
+        else
+            echo "$app: nicht installiert"
+        fi
+    done
+    section "Plasma-Pakete (die Sitzung nutzt sie nicht, ADR-032)"
+    pacman -Q plasma-workspace plasma-desktop kwin 2>&1
+    command -v fastfetch >/dev/null 2>&1 && fastfetch --pipe -s GPU:OpenGL 2>/dev/null | head -3
+    section "Protokolle der Sitzung (Ende)"
+    # Wiederholte Meldungen nur einmal (z. B. PipeWire fehlt – erwartet, ADR-030).
+    tail -n 400 "$D/session.log" 2>&1 | grep -v -i -E 'password|passwd|secret|token' | awk '!seen[$0]++' | tail -n 60
+    section "Xvnc-Protokoll (Ende)"
+    tail -n 20 "$D/xvnc.log" 2>&1
+    section "Starttest grafischer Programme (je höchstens ${APP_TIMEOUT} s)"
+    if [ -z "${DISPLAY:-}" ]; then echo "übersprungen: keine laufende Sitzung"; return 0; fi
+    for app in "${TEST_APPS[@]}"; do launch_test "$app"; done
+}
+
 case "${1:-}" in
     session) session ;;
     inner) inner ;;
     check) check ;;
-    *) echo "Aufruf: aether-desktop session|check" >&2; exit 64 ;;
+    diagnose) diagnose ;;
+    *) echo "Aufruf: aether-desktop session|check|diagnose" >&2; exit 64 ;;
 esac
