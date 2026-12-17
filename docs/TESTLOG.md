@@ -713,6 +713,9 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
   (`b35e3bf1…027a`).
 - Vollbuild: 398 Tests, 9 übersprungen, 0 Fehler; Lint 27 alte Hinweise; Host-PRoot gebaut und
   gestartet.
+- GitHub Actions (PR #8, Commit `6bdc478`): Push- und PR-Lauf von `android.yml` erfolgreich;
+  Gradle-Distribution gegen `distributionSha256Sum` geprüft. Release-APK des Push-Laufs
+  (`5cf1e77f…799f` laut Job-Log) bytegleich mit lokalem Klon ohne Build-Cache.
 - `sign-apk.sh` mit Wegwerf-Schlüssel, `compare-apks.sh`, `check-and-hash.sh` (inkl.
   Negativfall), `actionlint`, Geheimnis-Scan über die gesamte Historie: siehe TESTING.md.
 

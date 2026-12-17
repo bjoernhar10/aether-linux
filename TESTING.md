@@ -46,7 +46,9 @@ Nach den Build-Änderungen für die Veröffentlichung (ADR-042) erneut vollstän
 | Signatur-Skript | `tools/release/sign-apk.sh` mit einem Wegwerf-Schlüssel (RSA 3072, 1 Tag gültig, nur im Scratch-Verzeichnis, danach gelöscht): `apksigner verify` erfolgreich; `compare-apks.sh` meldet signierte und unsignierte APK als inhaltsgleich |
 | ABI-Prüfung und Prüfsummen | `check-and-hash.sh` schreibt `SHA256SUMS` (`sha256sum -c` OK) und bricht bei einer APK mit zusätzlichem `lib/x86_64/` ab |
 | Release-Notizen | `awk`-Auszug aus `CHANGELOG.md` mit Beispieldatei geprüft; fehlender Versionsabschnitt ergibt leere Notizen → Workflow bricht ab |
-| Workflows | `actionlint` (aktuelle Version): keine Befunde für `android.yml` und `release.yml` |
+| Workflows | `actionlint` (aktuelle Version): keine Befunde für `android.yml` und `release.yml`. `android.yml` lief auf GitHub für PR #8 (Push- und Pull-Request-Lauf) erfolgreich; `release.yml` wurde nie ausgelöst |
+| Reproduzierbarkeit lokal ↔ GitHub-Runner | Commit `6bdc478`: `app-release-unsigned.apk` aus dem CI-Push-Lauf (SHA-256 laut Job-Log `5cf1e77f53436740a8e47d008c4b4e5811974df1481e4bbedc89be3b70b5799f`) und lokaler frischer Klon ohne Build-Cache **bytegleich**. Der Pull-Request-Lauf baut den Merge-Commit und hat deshalb eine andere Revision in `version-control-info` (andere Prüfsumme, erwartet) |
+| Gradle-Distribution | Der Wrapper hat im CI-Lauf `gradle-9.9.4-bin.zip` von services.gradle.org geladen und gegen `distributionSha256Sum` geprüft – Wert bestätigt (O-17 erledigt) |
 | Geheimnisse | Arbeitsbaum und alle Commits der Historie: keine Keystore-/Schlüsseldateien und keine Treffer für private Schlüssel, GitHub-/AWS-/Google-/Slack-Tokens oder Passwort-Zuweisungen (Suchmuster mit Positivprobe geprüft) |
 | Release-APK | `org.aetherlinux` 0.2.0-phase2, nur `arm64-v8a`, kein Abhängigkeitsblock, `version-control-info` mit Git-Commit, 5,7 MB |
 
@@ -128,9 +130,7 @@ Tests, nicht der App). Nach der Korrektur bestanden 5/5.
 | App-Neustart während einer Installation auf dem Gerät | Fortsetzen ist auf der JVM getestet (`SetupPipelineTest`), nicht der Prozesstod durch Android |
 | SAF-Anbieter (Downloads, USB, Cloud) für Export/Import | nur auf dem Gerät |
 | Leistung (CPU, RAM, Akku, Startzeiten, Latenzen) | nur auf dem Gerät; Zeiten unter qemu-user sind nicht aussagekräftig |
-| GitHub-Actions-Läufe (`android.yml`, `release.yml`) | laufen erst auf GitHub; lokal nur `actionlint` und die Skripte einzeln. Der Release-Workflow wurde nie ausgelöst (kein Tag) |
-| Reproduzierbarkeit auf dem GitHub-Runner | nur lokal geprüft (gleiche Werkzeugversionen); ob der Runner bytegleich baut, zeigt erst ein Vergleich mit einem CI-Artefakt |
-| Gradle-Prüfsumme gegen gradle.org | Host gesperrt; Wert aus dem GitHub-Spiegel (O-17) |
+| Release-Workflow (`release.yml`) | nie ausgelöst (kein Tag); lokal nur `actionlint` und die Skripte einzeln. Signatur mit echtem Schlüssel aus GitHub Secrets ungetestet |
 
 ## Bekannte Einschränkungen
 
