@@ -82,7 +82,7 @@ class SessionManager(
      * läuft das Skript in bash und die Sitzung wechselt danach in die
      * Login-Shell, damit die Ausgabe lesbar bleibt.
      */
-    fun open(instanceId: String, user: GuestUser, title: String, script: String? = null): GuestTerminalSession {
+    fun open(instanceId: String, user: GuestUser, title: String, script: String? = null, workingDirectory: String? = null): GuestTerminalSession {
         checkMainThread()
         val environment = linux.environment(instanceId)
         // Aktuelle Login-Shell lesen (kann in der App oder im Gast geändert worden sein).
@@ -96,7 +96,7 @@ class SessionManager(
                 "$script; echo; echo \"[Exit \$?] – Shell bleibt geöffnet\"; exec $shell --login",
             )
         }
-        val command = GuestCommand(argv, guestUser, environment = TERMINAL_ENVIRONMENT)
+        val command = GuestCommand(argv, guestUser, workingDirectory = workingDirectory ?: guestUser.home, environment = TERMINAL_ENVIRONMENT)
         val spec = environment.launchSpec(command, timeout = 3650.days)
         val session = GuestTerminalSession(
             id = nextId++,

@@ -479,6 +479,44 @@ Ursache: `ArchiveEntryPolicy` behandelte `\` als Pfadtrenner, Namen wie
 `system-systemd\x2dcryptsetup.slice` wurden umgeschrieben. Behoben (Korrektur an ADR-019 in
 ADR-035), Regressionstests in `:rootfs` und `:backup`; Altlast in bestehenden Installationen: O-47.
 
+### T-36 Oberfläche: Robolectric-UI-Tests in mehreren Fenstergrößen (bestanden)
+
+Compose-UI-Tests laufen mit Robolectric 4.18.1 (Android 16 / API 36, natives Grafik-Rendering) auf
+der JVM, ohne Gerät oder Emulator. `-Paether.screenshots=<dir>` speichert Bildschirmfotos zur
+Sichtprüfung.
+
+| Test | Fenster | Geprüft |
+|---|---|---|
+| `AppShellUiTest` – echter `DefaultAppContainer`, leerer App-Speicher | 1280×800 dp quer | Seitenleiste mit allen Bereichen und Statusfeld „Keine Instanz“; alle sechs Bereiche per Strg+Alt+1…6 (über `NavigationShortcuts.dispatch`, wie aus `MainActivity`); Einstellungen als Liste/Detail; „Über“ zeigt Version, Lizenz und die tatsächlich angeforderten Berechtigungen |
+| | 800×1280 dp hoch | Symbolleiste, Wechsel zu „Dateien“ per Klick |
+| | 640×800 dp (Split-Screen) | Symbolleiste, Einstellungen |
+| | 400×800 dp hoch | untere Leiste, Instanzen, Einstellungen → Unterseite „Tastatur und Bedienung“ |
+| | 800×360 dp quer (Telefon) | Symbolleiste statt unterer Leiste, Terminal-Leerzustand |
+| `ScreensUiTest` – Übersicht und Dateien mit festen Testzuständen | 1100×1000, 400×1800, 700×900, 1100×760, 400×820 dp | Raster ein-/zwei-/vierspaltig, Liste + Detailbereich, Schnellaktion löst Aktion aus, Einstellungsliste, Tastenkürzel-Übersicht |
+| `ComponentsUiTest` | 420×900 dp | Komponenten-Previews (Status, Kennzahl, Schnellaktion, Panel) |
+| `NavigationTest`, `ActiveInstanceTest` (JVM) | – | Navigationsform je Fenstergröße; Kürzel nur mit Strg + linker Alt (nicht AltGr, nicht Meta); Wahl der aktiven Instanz |
+| `GuestFileSystemTest` (`:rootfs`) | – | Auflisten, Gast-Symlinks innerhalb des RootFS, absolute Links verlassen das RootFS nicht, Löschen eines Links lässt das Ziel stehen, Namensprüfung, atomarer Import ohne Überschreiben inkl. Aufräumen bei Abbruch, Binär-/gekürzte Vorschau, Rechte |
+
+**Mit den Bildschirmfotos gefundene und behobene Darstellungsfehler:**
+- Text außerhalb einer `Surface` war schwarz auf schwarz → `AetherTheme` setzt `LocalContentColor`.
+- Dateien, Detailbereich: Aktionsknöpfe wurden rechts abgeschnitten → umbrechende Zeile.
+- Übersicht, schmales Fenster: Instanzname wurde vom Zustands-Chip abgeschnitten → Chip unter dem Namen.
+- Einstellungen, zweispaltig: Kopf der Detailseite stand höher als der Listentitel → gleiche Oberkante.
+- Symbolleiste: Einträge zeigten nur die Kurzbezeichnung („Optionen“) → volle Bezeichnung als
+  Beschreibung für Screenreader.
+
+**Robolectric-Abhängigkeit:** Maven Central lieferte die großen Robolectric-Artefakte mit HTTP 429
+(Ratenbegrenzung). Die Gruppe `org.robolectric` wird deshalb aus Googles Spiegel von Maven Central
+(`maven-central.storage-download.googleapis.com`) bezogen – derselbe Inhalt, nur für diese Gruppe.
+
+### T-37 Build, Unit-Tests, Lint
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → erfolgreich;
+348 Tests, 8 übersprungen (E2E ohne `-Paether.e2e.dir`), 0 Fehler. Davon `:app` 32 (neu: 21 UI- und
+Navigationstests), `:rootfs` 45 (neu: 8 `GuestFileSystemTest`). Lint: keine neuen Warnungen; durch
+den Umbau ungenutzte Texte entfernt, `ModifierParameter` und `AutoboxingStateCreation` in neuem Code
+behoben.
+
 ### Nicht durchgeführt (mit Grund)
 
 | Test | Grund |
@@ -488,3 +526,5 @@ ADR-035), Regressionstests in `:rootfs` und `:backup`; Altlast in bestehenden In
 | Speicherplatzprüfung mit `StorageManager.getAllocatableBytes` | nur auf Android – O-41 |
 | Modus-0000-Pfad im Host-E2E und auf Android | Host-E2E läuft als root; abgedeckt durch Unit-Tests ohne Root-Rechte (CI, `capsh`) – O-46 |
 | Debian, Ubuntu, Fedora, Alpine | bewusst nur vorbereitet (ADR-033), nicht installierbar |
+| Oberfläche auf dem Tablet (OLED, Split-Screen unter Fire OS, Tastatur-Hülle, Touchpad) | kein Gerät – O-48 |
+| SAF-Import/-Export der Dateiverwaltung | kein Gerät – O-41/O-48; Stream-Logik im Host-Test geprüft |

@@ -37,9 +37,24 @@ import org.aetherlinux.engine.terminal.TerminalSettings
 import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.engine.terminal.TerminalShortcuts
 
-/** Terminal-Einstellungen: Schrift, Scrollback, Sondertastenleiste, Tastenkürzel. */
+/** Terminal-Einstellungen als Dialog (aus der Terminal-Werkzeugleiste). */
 @Composable
 fun TerminalSettingsDialog(store: TerminalSettingsStore, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.terminal_settings)) },
+        text = { TerminalSettingsContent(store, Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) },
+    )
+}
+
+/**
+ * Terminal-Einstellungen: Schrift, Scrollback, Sondertastenleiste, Tastenkürzel.
+ * Wird im Dialog und im Bereich „Einstellungen“ verwendet; Änderungen gehen
+ * direkt in den [TerminalSettingsStore] und gelten für offene Sitzungen sofort.
+ */
+@Composable
+fun TerminalSettingsContent(store: TerminalSettingsStore, modifier: Modifier = Modifier) {
     val settings by store.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var importMessage by remember { mutableStateOf<String?>(null) }
@@ -52,63 +67,56 @@ fun TerminalSettingsDialog(store: TerminalSettingsStore, onDismiss: () -> Unit) 
         }.getOrElse { "Import fehlgeschlagen: ${it.message}" }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
-        title = { Text(stringResource(R.string.terminal_settings)) },
-        text = {
-            Column(
-                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Section("Schrift")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice("Nerd Font (JetBrains Mono)", settings.font == TerminalFont.NERD_FONT) { store.update { it.copy(font = TerminalFont.NERD_FONT) } }
-                    Choice("System-Monospace", settings.font == TerminalFont.SYSTEM_MONOSPACE) { store.update { it.copy(font = TerminalFont.SYSTEM_MONOSPACE) } }
-                    if (store.customFontFile.isFile) {
-                        Choice("Eigene Schrift", settings.font == TerminalFont.CUSTOM) { store.update { it.copy(font = TerminalFont.CUSTOM) } }
-                    }
-                }
-                OutlinedButton(onClick = {
-                    importFont.launch(arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/font-sfnt", "application/octet-stream"))
-                }) { Text("TTF/OTF importieren …") }
-                importMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Text(
-                    "Für Symbole in Prompts (Powerline, Nerd-Icons) eine „Mono“-Variante einer Nerd Font verwenden.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Größe: ${settings.fontSizeSp} sp")
-                    OutlinedButton(onClick = { store.update { it.withFontSize(it.fontSizeSp - 1) } }) { Text("−") }
-                    OutlinedButton(onClick = { store.update { it.withFontSize(it.fontSizeSp + 1) } }) { Text("+") }
-                }
-
-                Section("Scrollback (Zeilen, gilt für neue Sitzungen)")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TerminalSettings.SCROLLBACK_CHOICES.forEach { n ->
-                        Choice("$n", settings.scrollbackLines == n) { store.update { it.copy(scrollbackLines = n) } }
-                    }
-                }
-
-                Section("Sondertastenleiste")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice("Automatisch (nur ohne Hardware-Tastatur)", settings.extraKeys == ExtraKeysMode.AUTO) { store.update { it.copy(extraKeys = ExtraKeysMode.AUTO) } }
-                    Choice("Immer", settings.extraKeys == ExtraKeysMode.ALWAYS) { store.update { it.copy(extraKeys = ExtraKeysMode.ALWAYS) } }
-                    Choice("Nie", settings.extraKeys == ExtraKeysMode.NEVER) { store.update { it.copy(extraKeys = ExtraKeysMode.NEVER) } }
-                }
-
-                Section("Tastenkürzel")
-                TerminalShortcuts.HELP.forEach { (keys, action) ->
-                    Text("$keys – $action", style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    "Alle anderen Tasten (Strg+C, Strg+D, Alt+…, F1–F12, Pfeile, Pos1/Ende, Bild↑/↓) gehen unverändert an das Programm. " +
-                        "Rechtsklick öffnet das Kontextmenü, Mittelklick fügt ein, Langdruck markiert Text.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Section("Schrift")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Nerd Font (JetBrains Mono)", settings.font == TerminalFont.NERD_FONT) { store.update { it.copy(font = TerminalFont.NERD_FONT) } }
+            Choice("System-Monospace", settings.font == TerminalFont.SYSTEM_MONOSPACE) { store.update { it.copy(font = TerminalFont.SYSTEM_MONOSPACE) } }
+            if (store.customFontFile.isFile) {
+                Choice("Eigene Schrift", settings.font == TerminalFont.CUSTOM) { store.update { it.copy(font = TerminalFont.CUSTOM) } }
             }
-        },
-    )
+        }
+        OutlinedButton(onClick = {
+            importFont.launch(arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/font-sfnt", "application/octet-stream"))
+        }) { Text("TTF/OTF importieren …") }
+        importMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Text(
+            "Für Symbole in Prompts (Powerline, Nerd-Icons) eine „Mono“-Variante einer Nerd Font verwenden.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Größe: ${settings.fontSizeSp} sp")
+            OutlinedButton(onClick = { store.update { it.withFontSize(it.fontSizeSp - 1) } }) { Text("−") }
+            OutlinedButton(onClick = { store.update { it.withFontSize(it.fontSizeSp + 1) } }) { Text("+") }
+        }
+
+        Section("Scrollback (Zeilen, gilt für neue Sitzungen)")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TerminalSettings.SCROLLBACK_CHOICES.forEach { n ->
+                Choice("$n", settings.scrollbackLines == n) { store.update { it.copy(scrollbackLines = n) } }
+            }
+        }
+
+        Section("Sondertastenleiste")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Automatisch (nur ohne Hardware-Tastatur)", settings.extraKeys == ExtraKeysMode.AUTO) { store.update { it.copy(extraKeys = ExtraKeysMode.AUTO) } }
+            Choice("Immer", settings.extraKeys == ExtraKeysMode.ALWAYS) { store.update { it.copy(extraKeys = ExtraKeysMode.ALWAYS) } }
+            Choice("Nie", settings.extraKeys == ExtraKeysMode.NEVER) { store.update { it.copy(extraKeys = ExtraKeysMode.NEVER) } }
+        }
+
+        Section("Tastenkürzel")
+        TerminalShortcuts.HELP.forEach { (keys, action) ->
+            Text("$keys – $action", style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            "Alle anderen Tasten (Strg+C, Strg+D, Alt+…, F1–F12, Pfeile, Pos1/Ende, Bild↑/↓) gehen unverändert an das Programm. " +
+                "Rechtsklick öffnet das Kontextmenü, Mittelklick fügt ein, Langdruck markiert Text.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 @Composable

@@ -1,5 +1,12 @@
 package org.aetherlinux.ui.terminal
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconToggleButton
+import org.aetherlinux.ui.components.EmptyState
+import org.aetherlinux.ui.theme.AetherIcons
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -69,6 +76,8 @@ fun TerminalScreen(
     workspace: TerminalWorkspace,
     settingsStore: TerminalSettingsStore,
     modifier: Modifier = Modifier,
+    /** Öffnet ein Terminal der aktiven Instanz; null, wenn keine Instanz einsatzbereit ist. */
+    onOpenTerminal: (() -> Unit)? = null,
 ) {
     val sessions by manager.sessions.collectAsStateWithLifecycle()
     val rawLayout by workspace.layout.collectAsStateWithLifecycle()
@@ -90,7 +99,27 @@ fun TerminalScreen(
     }
 
     if (sessions.isEmpty()) {
-        Box(modifier.padding(24.dp)) { Text(stringResource(R.string.terminal_empty)) }
+        Box(modifier, contentAlignment = Alignment.Center) {
+            EmptyState(
+                icon = AetherIcons.Terminal,
+                title = "Keine Terminal-Sitzung",
+                text = if (onOpenTerminal != null) {
+                    stringResource(R.string.terminal_empty)
+                } else {
+                    "Für ein Terminal wird eine einsatzbereite Linux-Instanz benötigt."
+                },
+                modifier = Modifier.widthIn(max = 520.dp),
+                action = onOpenTerminal?.let { open ->
+                    {
+                        Button(onClick = open) {
+                            Icon(AetherIcons.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Terminal öffnen")
+                        }
+                    }
+                },
+            )
+        }
         return
     }
 
@@ -149,12 +178,14 @@ fun TerminalScreen(
             IconButton(onClick = { controller.onAction(TerminalAction.NEW_TAB) }) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.terminal_new_tab))
             }
-            TextButton(onClick = { controller.onAction(TerminalAction.SPLIT_SIDE_BY_SIDE) }) {
-                Text(if (layout.split == SplitMode.SIDE_BY_SIDE) "▣" else "◫")
-            }
-            TextButton(onClick = { controller.onAction(TerminalAction.SPLIT_STACKED) }) {
-                Text(if (layout.split == SplitMode.STACKED) "▣" else "⊟")
-            }
+            IconToggleButton(
+                checked = layout.split == SplitMode.SIDE_BY_SIDE,
+                onCheckedChange = { controller.onAction(TerminalAction.SPLIT_SIDE_BY_SIDE) },
+            ) { Icon(AetherIcons.SplitColumns, contentDescription = "Nebeneinander teilen") }
+            IconToggleButton(
+                checked = layout.split == SplitMode.STACKED,
+                onCheckedChange = { controller.onAction(TerminalAction.SPLIT_STACKED) },
+            ) { Icon(AetherIcons.SplitRows, contentDescription = "Untereinander teilen") }
             TextButton(onClick = { controller.onAction(TerminalAction.FONT_SMALLER) }) { Text("A−") }
             Text("${settings.fontSizeSp}", style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { controller.onAction(TerminalAction.FONT_LARGER) }) { Text("A+") }

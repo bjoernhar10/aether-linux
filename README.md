@@ -62,6 +62,19 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
 - „Entwicklerwerkzeuge installieren“ (base-devel, git, python, nodejs, gcc, rust, openssh …)
 - AUR vorbereitet: `aether-aur-build fetch|install-deps|build|install` (ohne sudo, ADR-021)
 
+### Oberfläche
+
+Monochromes OLED-Design (Schwarz, Weiß, Grautöne, keine Akzentfarben; Zustände über Form und
+Text, ADR-036) mit sechs Bereichen: **Übersicht** (aktive Instanz, Distribution laut os-release,
+Runtime-Status, Arbeitsspeicher von Gerät und Instanz, Speicherplatz, laufende Terminal-Sitzungen,
+Desktop-Status, Schnellaktionen – alles echte Werte), **Terminal**, **Desktop**,
+**Linux-Instanzen**, **Dateien** (Gast-Dateisystem: durchsuchen, Vorschau, Ordner anlegen,
+umbenennen, löschen mit Bestätigung, Rechte, Import/Export über die Android-Dateiauswahl,
+Terminal im Ordner öffnen – ADR-037) und **Einstellungen**. Die Navigation passt sich der
+Fenstergröße an (Seitenleiste, Symbolleiste, untere Leiste – auch im Split-Screen);
+Strg + linke Alt + 1…6 wechselt den Bereich, Tab bewegt den Fokus, Rechtsklick öffnet
+Kontextmenüs.
+
 ### Instanzverwaltung und Sicherungen
 
 - Mehrere Linux-Instanzen, jede mit eigenem RootFS, eigener Konfiguration und eigenen Prozessen:

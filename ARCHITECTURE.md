@@ -254,7 +254,7 @@ DNS-Bridge = `AndroidHostEnvironment`. Display-Server und weitere Bridges folgen
 
 ```
 InstanceScreen ─► InstanceViewModel ─► InstanceManager ─┬─► LinuxManager (Umgebung mit InstanceConfig, Sperre, Installation, Löschen)
-HomeScreen (Import)                                      ├─► SessionManager / DesktopManager (Sitzungen der Instanz beenden)
+InstancesScreen (Import)                                 ├─► SessionManager / DesktopManager (Sitzungen der Instanz beenden)
                                                          ├─► InstanceProcesses (/proc: finden, PSS, SIGTERM → SIGKILL)
                                                          ├─► BackupWriter / BackupReader / RootfsSwap (:backup)
                                                          └─► ContentResolver (Storage Access Framework: Export/Import)
@@ -272,6 +272,27 @@ HomeScreen (Import)                                      ├─► SessionManage
   (`backup-<id>`); Fortschritt als `StateFlow`, Abbruch jederzeit außer während des Austauschs.
 - Details und Begründungen: ADR-033 (Distributionen), ADR-034 (Lebenszyklus, Prozesse),
   ADR-035 (Sicherungsformat).
+
+### Oberfläche (ADR-036, ADR-037)
+
+```
+MainActivity ─► NavigationShortcuts (Strg+Alt+1…6) ─► DesktopKeyRouter ─► TerminalKeyRouter ─► Compose
+AetherApp ─► navLayoutFor(Fenstergröße) ─► SideNavigation | RailNavigation | BottomNavigation
+          ├─► Übersicht      DashboardViewModel (Instanzen, InstanceManager.activity, HostStats, Sitzungen, Desktop, Runtime)
+          ├─► Terminal       TerminalScreen (SessionManager, TerminalWorkspace)
+          ├─► Desktop        DesktopScreen (DesktopManager)
+          ├─► Instanzen      InstancesScreen + InstanceScreen (Liste/Detail)
+          ├─► Dateien        FilesViewModel ─► GuestFileSystem (:rootfs), SAF für Import/Export
+          └─► Einstellungen  Terminal, Desktop, Tastatur, Kompatibilität, Runtime-Diagnose, Über
+```
+
+- Die aktive Instanz ist eine UI-Einstellung (`UiPreferences`, SharedPreferences); fehlt sie,
+  gilt die laufende, sonst die erste einsatzbereite Instanz (`resolveActiveInstance`).
+- `HostStats` liefert Gerätespeicher (`ActivityManager.MemoryInfo`), freien Speicher (`StatFs`)
+  und Geräteangaben; die Übersicht tastet sie alle 5 s ab, Sitzungen alle 2 s, und nur solange
+  sie sichtbar ist (`WhileSubscribed`).
+- UI-Tests laufen als Robolectric-Tests auf der JVM (`app/src/test`) in mehreren Fenstergrößen,
+  auch mit dem echten `DefaultAppContainer`; `-Paether.screenshots=<dir>` speichert Bilder.
 
 ### Runtime-Prototyp (Ablauf)
 

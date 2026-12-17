@@ -28,6 +28,10 @@ import org.aetherlinux.session.TerminalWorkspace
 import org.aetherlinux.storage.AppPaths
 import org.aetherlinux.storage.StatFsStorageInfo
 import org.aetherlinux.storage.StorageInfo
+import org.aetherlinux.ui.AndroidHostStats
+import org.aetherlinux.ui.HostStats
+import org.aetherlinux.ui.SharedUiPreferences
+import org.aetherlinux.ui.UiPreferences
 
 /**
  * Objektgraph der App. Bewusst ohne DI-Framework (ADR-012): wenige,
@@ -52,6 +56,8 @@ interface AppContainer {
     val desktopManager: DesktopManager
     val desktopSettings: DesktopSettingsStore
     val instanceManager: InstanceManager
+    val uiPreferences: UiPreferences
+    val hostStats: HostStats
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -131,6 +137,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
             creator = "Aether Linux ${org.aetherlinux.BuildConfig.VERSION_NAME}",
         )
     }
+
+    override val uiPreferences: UiPreferences by lazy { SharedUiPreferences(appContext) }
+
+    override val hostStats: HostStats by lazy { AndroidHostStats(appContext, storageInfo, paths.filesDir) }
 
     override val sessionManager: SessionManager by lazy {
         SessionManager(appContext, linuxManager, foregroundTracker, terminalSettings, applicationScope)

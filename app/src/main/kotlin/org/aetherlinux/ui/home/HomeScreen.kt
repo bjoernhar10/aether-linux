@@ -1,9 +1,29 @@
 package org.aetherlinux.ui.home
 
-import android.os.Build
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import org.aetherlinux.instance.Instance
+import org.aetherlinux.linux.InstanceActivity
+import org.aetherlinux.linux.InstanceStatus
+import org.aetherlinux.ui.components.EmptyState
+import org.aetherlinux.ui.components.IconBadge
+import org.aetherlinux.ui.components.InlineMessage
+import org.aetherlinux.ui.components.PageHeader
+import org.aetherlinux.ui.components.Panel
+import org.aetherlinux.ui.components.SectionLabel
+import org.aetherlinux.ui.components.StatusChip
+import org.aetherlinux.ui.components.Tone
+import org.aetherlinux.ui.theme.AetherIcons
+import org.aetherlinux.ui.theme.AetherText
+import org.aetherlinux.ui.theme.Spacing
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,16 +60,30 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.aetherlinux.R
-import org.aetherlinux.compat.CheckStatus
-import org.aetherlinux.runtime.api.RuntimeAvailability
-import org.aetherlinux.runtime.process.ProcessSupervisor
-import org.aetherlinux.ui.components.StatusCard
 
+/**
+ * Liste der Linux-Instanzen (Bereich „Linux-Instanzen“). Auf breiten Fenstern
+ * steht rechts daneben die Detailansicht der gewählten Instanz.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HomeScreen(viewModel: HomeViewModel, onOpenInstance: (String) -> Unit, modifier: Modifier = Modifier) {
+fun InstancesScreen(
+    viewModel: HomeViewModel,
+    onOpenInstance: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedId: String? = null,
+    /** Vom Dashboard angefordert: Dialog „Neue Instanz“ sofort öffnen. */
+    createRequest: Boolean = false,
+    onCreateHandled: () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showInstall by remember { mutableStateOf(false) }
+    LaunchedEffect(createRequest) {
+        if (createRequest) {
+            showInstall = true
+            onCreateHandled()
+        }
+    }
     var importConfirm by remember { mutableStateOf<Pair<Uri, BackupManifest>?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -59,80 +93,60 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenInstance: (String) -> Unit, modif
     }
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(Spacing.xl),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        item { Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium) }
         item {
-            StatusCard(
-                CheckStatus.INFO,
-                stringResource(R.string.home_device),
-                "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                stringResource(R.string.home_processes, state.trackedProcesses, ProcessSupervisor.ANDROID_PHANTOM_PROCESS_LIMIT),
-            )
-        }
-        item {
-            val availability = state.runtimeAvailability
-            StatusCard(
-                status = when (availability) {
-                    RuntimeAvailability.Available -> CheckStatus.PASS
-                    is RuntimeAvailability.Unavailable -> CheckStatus.INFO
-                    null -> CheckStatus.INFO
-                },
-                title = "${stringResource(R.string.home_runtime)} (${state.runtimeId})",
-                body = when (availability) {
-                    RuntimeAvailability.Available -> stringResource(R.string.runtime_available)
-                    is RuntimeAvailability.Unavailable -> availability.reason
-                    null -> stringResource(R.string.working)
+            PageHeader(
+                title = stringResource(R.string.nav_instances),
+                subtitle = when (state.instances.size) {
+                    0 -> "Keine Instanz installiert"
+                    1 -> "1 Instanz"
+                    else -> "${state.instances.size} Instanzen"
                 },
             )
         }
-        item { Text(stringResource(R.string.home_instances), style = MaterialTheme.typography.titleMedium) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showInstall = true }) { Text("Neue Instanz …") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Button(onClick = { showInstall = true }) {
+                    Icon(AetherIcons.FolderAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.s))
+                    Text("Neue Instanz")
+                }
                 OutlinedButton(
                     onClick = { importLauncher.launch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream")) },
                     enabled = state.importOperation?.finished != false,
-                ) { Text("Importieren …") }
+                ) {
+                    Icon(AetherIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.s))
+                    Text("Sicherung importieren")
+                }
             }
         }
         state.importOperation?.let { op ->
             item { OperationCard(op, onCancel = viewModel::cancelImport, onDismiss = viewModel::dismissImport) }
         }
         state.loadError?.let { error ->
-            item { StatusCard(CheckStatus.FAIL, stringResource(R.string.home_instances), stringResource(R.string.error_prefix, error)) }
+            item { InlineMessage(stringResource(R.string.error_prefix, error)) }
         }
         if (state.instances.isEmpty()) {
-            item { Text(stringResource(R.string.home_no_instances), style = MaterialTheme.typography.bodyMedium) }
+            item {
+                EmptyState(
+                    icon = AetherIcons.Instances,
+                    title = stringResource(R.string.home_no_instances),
+                    text = "Eine Instanz ist ein vollständiges Arch-Linux-ARM-Dateisystem, das unter PRoot läuft. " +
+                        "Der Download umfasst etwa 500 MB.",
+                )
+            }
         } else {
+            item { SectionLabel("Installiert") }
             items(state.instances, key = { it.id }) { instance ->
-                Box(Modifier.clickable { onOpenInstance(instance.id) }) {
-                    StatusCard(
-                        when (instance.state) {
-                            InstanceState.READY -> CheckStatus.PASS
-                            InstanceState.BROKEN -> CheckStatus.FAIL
-                            else -> CheckStatus.INFO
-                        },
-                        instance.name,
-                        buildString {
-                            append(instance.id)
-                            append(" · ")
-                            append(Distributions.bySourceId(instance.sourceId)?.displayName ?: instance.sourceId)
-                            val act = state.activity[instance.id]
-                            when {
-                                instance.state != InstanceState.READY -> append(" · ${instance.state}")
-                                act != null -> {
-                                    append(" · ${statusLabel(act.status)}")
-                                    if (act.terminalSessions > 0) append(" · ${act.terminalSessions} Terminal(s)")
-                                    if (act.desktopActive) append(" · Desktop")
-                                    if (act.processes.isNotEmpty()) append(" · ${formatBytes(act.memoryBytes)} RAM")
-                                }
-                            }
-                            instance.defaultUser?.let { append(" · $it") }
-                        },
-                    )
-                }
+                InstanceRow(
+                    instance = instance,
+                    activity = state.activity[instance.id],
+                    selected = instance.id == selectedId,
+                    onClick = { onOpenInstance(instance.id) },
+                )
             }
         }
     }
@@ -202,5 +216,61 @@ fun HomeScreen(viewModel: HomeViewModel, onOpenInstance: (String) -> Unit, modif
             text = { Text(err) },
             confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
         )
+    }
+}
+
+@Composable
+private fun InstanceRow(instance: Instance, activity: InstanceActivity?, selected: Boolean, onClick: () -> Unit) {
+    val tone = when {
+        instance.state == InstanceState.BROKEN -> Tone.ATTENTION
+        instance.state == InstanceState.INSTALLING -> Tone.BUSY
+        activity?.status == InstanceStatus.RUNNING -> Tone.ACTIVE
+        activity?.status in setOf(InstanceStatus.BUSY, InstanceStatus.STARTING, InstanceStatus.STOPPING) -> Tone.BUSY
+        else -> Tone.IDLE
+    }
+    val status = when (instance.state) {
+        InstanceState.READY -> activity?.let { statusLabel(it.status) } ?: "bereit"
+        InstanceState.INSTALLING -> "wird installiert"
+        InstanceState.BROKEN -> "beschädigt"
+        else -> instance.state.name.lowercase()
+    }
+    Panel(
+        modifier = Modifier.fillMaxWidth().then(
+            if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface, MaterialTheme.shapes.large) else Modifier,
+        ),
+        onClick = onClick,
+        onClickLabel = "Instanz ${instance.name} öffnen",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            IconBadge(AetherIcons.Instances)
+            Column(Modifier.weight(1f)) {
+                Text(instance.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(
+                        Distributions.bySourceId(instance.sourceId)?.displayName ?: instance.sourceId,
+                        instance.defaultUser,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(instance.id, style = AetherText.MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                StatusChip(tone, status)
+                if (activity != null && instance.state == InstanceState.READY) {
+                    val parts = buildList {
+                        if (activity.terminalSessions > 0) add("${activity.terminalSessions} Terminal")
+                        if (activity.desktopActive) add("Desktop")
+                        if (activity.processes.isNotEmpty()) add("${formatBytes(activity.memoryBytes)} RAM")
+                    }
+                    if (parts.isNotEmpty()) {
+                        Text(parts.joinToString(" · "), style = AetherText.MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Icon(AetherIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

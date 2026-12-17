@@ -62,7 +62,7 @@ fun CompatibilityScreen(viewModel: CompatibilityViewModel, modifier: Modifier = 
                 }
             }
             items(report.checks, key = { it.id }) { check ->
-                StatusCard(check.status, check.id.title(), check.summary, check.advice)
+                StatusCard(check.status, check.id.title(), check.summary, advice = check.advice)
             }
         }
     }

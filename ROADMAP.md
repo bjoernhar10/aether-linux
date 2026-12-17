@@ -105,6 +105,16 @@ Kindprozess-Beschränkung); ohne Deaktivierung erscheint eine verständliche War
 **Gate G5:** Desktop startet auf dem Tablet in < 60 s, Dolphin/Konsole/Kate nutzbar,
 Fenster verschieben flüssig bei 1920×1200, Tastatur/Maus/Touch vollständig, Stopp beendet alle Prozesse.
 
+## Oberfläche 🔶 (Code fertig, auf der JVM in mehreren Fenstergrößen geprüft; Gerät offen)
+
+- Monochromes OLED-Designsystem, sechs Bereiche, adaptive Navigation (ADR-036)
+- Übersicht mit echten Werten, Dateiverwaltung im Gast-Dateisystem (ADR-037)
+- Tastatur (Strg+Alt+1…6, Tab-Fokus), Maus/Trackpad (Zeiger, Rechtsklick), Split-Screen
+
+**Gate GUI:** Auf dem Tablet in Hoch- und Querformat, im Split-Screen und mit Tastatur-Hülle
+und Touchpad bedienbar; alle Bereiche ohne abgeschnittene Inhalte; Strg+Alt+1…6 funktioniert
+auch im Terminal und im Desktop.
+
 ## Phase 6 – Integration & Leistung
 
 - ~~Audio, Zwischenablage~~ (Desktop: erledigt in Phase 5), Benachrichtigungen

@@ -38,6 +38,21 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // Compose-UI-Tests laufen unter Robolectric im JVM (kein Emulator nötig).
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Laufzeit-Downloads (android-all) über denselben Spiegel wie in settings.gradle.kts
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+            // Bildschirmfotos der UI-Tests (nur wenn gesetzt, z. B. -Paether.screenshots=/pfad)
+            providers.gradleProperty("aether.screenshots").orNull?.let { dir -> it.systemProperty("aether.screenshots", dir) }
+            it.maxHeapSize = "3g"
+        }
+    }
+
     lint {
         warningsAsErrors = false
         abortOnError = true
@@ -71,6 +86,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.turbine)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

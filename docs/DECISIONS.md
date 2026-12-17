@@ -469,3 +469,67 @@ Sicherung gefunden (Prüfsumme wich ab, TESTLOG T-35).
 versehentliche Änderungen, aber keine absichtliche Manipulation (wer das Archiv ändert, kann die
 Prüfsumme neu berechnen). Eine importierte Sicherung ist deshalb so vertrauenswürdig wie ihre
 Herkunft; die Sicherheitsregeln beim Entpacken gelten unabhängig davon.
+
+## ADR-036 – Oberfläche: monochromes OLED-Designsystem, sechs Bereiche, adaptive Navigation
+**Status:** angenommen (Oberfläche)
+
+**Designsystem** (`ui/theme`, `ui/components`): Hintergrund reines Schwarz (`#000000`, spart auf
+OLED Strom und hat maximalen Kontrast), Flächen in vier Grautönen (`#0A0A0A` … `#242424`),
+Haarlinien `#1F1F1F`, Text weiß / `#A6A6A6` / `#7A7A7A`. Es gibt **keine Akzentfarbe**, keine
+dynamischen Farben (Material You) und kein helles Thema; auch Fehler sind weiß. Zustände werden
+deshalb nie allein über Farbe unterschieden, sondern über Form, Symbol und Text (`Tone`): aktiv =
+gefüllter Punkt, bereit/inaktiv = Ring, beschäftigt = halb gefüllt, Achtung = Warndreieck – das
+hilft auch bei Farbfehlsichtigkeit. Abstände über feste Stufen (`Spacing`: 2–48 dp), Rundungen
+6/10/14/20/28 dp, technische Werte (Pfade, Rechte, IDs, Versionen) in JetBrains Mono, Fließtext in
+der Systemschrift. Eigene Linien-Symbole (`AetherIcons`, 24-dp-Raster, 1,8 dp Strich) statt
+`material-icons-extended` (sehr groß). Animationen nur die Standard-Zustandswechsel von Material 3.
+
+**Bereiche:** Übersicht, Terminal, Desktop, Linux-Instanzen, Dateien, Einstellungen. Die alten
+Bereiche „Kompatibilität“, „Runtime“ und „Info“ sind Unterseiten der Einstellungen.
+
+**Navigation** nach der tatsächlichen Fenstergröße (`navLayoutFor`), damit Split-Screen und freie
+Fenster (Android 16) richtig behandelt werden: ≥ 840 dp breit und ≥ 480 dp hoch → Seitenleiste mit
+Beschriftung, Tastenkürzel und Statusfeld der aktiven Instanz; ≥ 600 dp breit oder niedrige
+Querformat-Fenster → Leiste mit Symbolen und Kurzbeschriftung; sonst untere Leiste (Beschriftung nur
+am gewählten Eintrag). Im Desktop-Vollbild ist keine Navigation sichtbar. Listen/Detail-Ansichten
+(Instanzen ≥ 960 dp, Dateien ≥ 900 dp, Einstellungen ≥ 760 dp) zeigen beides nebeneinander.
+
+**Tastatur:** Strg + **linke** Alt + 1…6 wechselt den Bereich. Das Kürzel wird in
+`MainActivity.window.callback` vor dem Terminal- und Desktop-Router ausgewertet, damit es überall
+gilt; die rechte Alt-Taste (AltGr) und Meta sind ausgenommen (deutsche Tastatur: AltGr+Ziffer
+erzeugt Zeichen). Alle interaktiven Elemente sind mit Tab erreichbar und zeigen beim Fokus einen
+2-dp-Rahmen; Maus/Trackpad bekommen den Hand-Zeiger, Rechtsklick öffnet Kontextmenüs.
+
+**Keine Beispielwerte:** Systeminformationen der Übersicht kommen aus den echten Quellen
+(`ActivityManager.MemoryInfo`, `StatFs`, `Build`, `/proc`-Zuordnung der Instanzprozesse,
+os-release/ELF der Instanz, `SessionManager`, `DesktopManager`, Verfügbarkeit der Runtime). Feste
+Beispielzustände gibt es nur in Compose-Previews und UI-Tests und sind dort als solche benannt.
+
+**Verworfen:** eine Akzentfarbe für „läuft“ (verletzt die Vorgabe und wäre ohne Form nicht
+barrierefrei); `NavigationSuiteScaffold` (zusätzliche Abhängigkeit, keine Seitenleiste mit
+Statusfeld und Kürzeln); Jetpack Navigation (sechs feste Bereiche mit Zustand im ViewModel brauchen
+keinen Back-Stack-Graphen).
+
+## ADR-037 – Dateiverwaltung im Gast-Dateisystem
+**Status:** angenommen (Oberfläche)
+
+`GuestFileSystem` (Modul `:rootfs`, reines JVM) arbeitet auf dem RootFS einer Instanz, aber mit
+**Gast-Pfaden**: Symlinks werden wie im Gast aufgelöst – absolute Ziele relativ zum RootFS, `..`
+endet an `/` –, sodass ein Link nie in das Android-Dateisystem außerhalb der Instanz führt. Für das
+letzte Pfadelement folgt keine Operation einem Link: Löschen entfernt den Link, nicht das Ziel;
+Umbenennen benennt den Link um.
+
+- **Lesen:** Auflisten (Ordner zuerst, versteckte Dateien optional), Eigenschaften (Typ, Größe,
+  Rechte, Änderungszeit, Link-Ziel), Textvorschau bis 128 KiB mit Binärerkennung.
+- **Schreiben** (nur wenn die Instanz nicht gesperrt ist – während Sicherung/Wiederherstellung ist
+  alles schreibgeschützt): Ordner anlegen, umbenennen (atomar, ohne Überschreiben), löschen
+  (Bestätigungsdialog nennt Inhalt bzw. erklärt Link vs. Ziel; `/` ist ausgeschlossen), Rechte
+  setzen (rwx für Besitzer/Gruppe/Andere).
+- **Import/Export über das Storage Access Framework**, keine Speicherberechtigung: Import schreibt
+  in eine versteckte Teil-Datei und verschiebt sie danach atomar; bestehende Dateien werden nie
+  überschrieben (`name (2).ext`); Abbruch räumt die Teil-Datei auf.
+- **Terminal hier öffnen** startet eine Sitzung mit diesem Ordner als Arbeitsverzeichnis.
+
+Neue Dateien gehören wie alles im RootFS der App-UID; im Gast erscheinen sie über PRoot als dem
+Sitzungsbenutzer gehörend. Ein Texteditor ist nicht enthalten – dafür gibt es `nano`/`vim` im
+Terminal und Kate im Desktop.

@@ -11,6 +11,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Robolectric-Artefakte (Android-SDK-Jars, je 100–200 MB) über Googles
+        // offiziellen Maven-Central-Spiegel: Maven Central begrenzt Downloads
+        // dieser Dateien pro IP (HTTP 429), was geteilte CI-IPs trifft.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            content { includeGroup("org.robolectric") }
+        }
         mavenCentral()
     }
 }

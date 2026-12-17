@@ -13,7 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import org.aetherlinux.ui.components.AetherCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -273,7 +273,7 @@ private fun ControlPane(
         }
         val target = instance ?: return@Column
 
-        Card(Modifier.fillMaxWidth()) {
+        AetherCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Installation", style = MaterialTheme.typography.titleMedium)
                 val c = check
@@ -304,9 +304,9 @@ private fun ControlPane(
             }
         }
 
-        SettingsCard(settings, settingsStore)
+        SettingsCard(settingsStore)
 
-        Card(Modifier.fillMaxWidth()) {
+        AetherCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sitzung", style = MaterialTheme.typography.titleMedium)
                 when (state) {
@@ -340,42 +340,51 @@ private fun ControlPane(
 }
 
 @Composable
-private fun SettingsCard(settings: DesktopSettings, store: DesktopSettingsStore) {
-    Card(Modifier.fillMaxWidth()) {
+private fun SettingsCard(store: DesktopSettingsStore) {
+    AetherCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Einstellungen", style = MaterialTheme.typography.titleMedium)
-            Text("Skalierung (DPI)", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DesktopSettings.SCALE_CHOICES.forEach { s ->
-                    FilterChip(
-                        selected = settings.scale == s,
-                        onClick = { store.update { it.copy(scale = s) } },
-                        label = { Text(s?.let { "${(it * 100).toInt()} %" } ?: "Automatisch") },
-                    )
-                }
-            }
-            Text("Auflösung", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ResolutionLimit.entries.forEach { r ->
-                    FilterChip(selected = settings.resolution == r, onClick = { store.update { it.copy(resolution = r) } }, label = { Text(r.title) })
-                }
-            }
-            SwitchRow("Auflösung folgt dem Fenster", settings.dynamicResolution) { v -> store.update { it.copy(dynamicResolution = v) } }
-            SwitchRow("Touch als Trackpad (relativer Zeiger)", settings.touchMode == TouchMode.TRACKPAD) { v ->
-                store.update { it.copy(touchMode = if (v) TouchMode.TRACKPAD else TouchMode.DIRECT) }
-            }
-            SwitchRow("Audio-Brücke (PipeWire, experimentell)", settings.audio) { v -> store.update { it.copy(audio = v) } }
-            Text("Tastaturbelegung im Linux-Desktop", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("de" to "Deutsch (QWERTZ)", "us" to "US (QWERTY)").forEach { (k, title) ->
-                    FilterChip(selected = settings.keymap == k, onClick = { store.update { it.copy(keymap = k) } }, label = { Text(title) })
-                }
-            }
-            Text(
-                "Skalierung, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            DesktopSettingsContent(store)
         }
+    }
+}
+
+/** Desktop-Einstellungen (Skalierung, Auflösung, Eingabe, Audio, Belegung) – auch im Bereich „Einstellungen“. */
+@Composable
+fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Modifier) {
+    val settings by store.settings.collectAsStateWithLifecycle()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Skalierung (DPI)", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DesktopSettings.SCALE_CHOICES.forEach { s ->
+                FilterChip(
+                    selected = settings.scale == s,
+                    onClick = { store.update { it.copy(scale = s) } },
+                    label = { Text(s?.let { "${(it * 100).toInt()} %" } ?: "Automatisch") },
+                )
+            }
+        }
+        Text("Auflösung", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ResolutionLimit.entries.forEach { r ->
+                FilterChip(selected = settings.resolution == r, onClick = { store.update { it.copy(resolution = r) } }, label = { Text(r.title) })
+            }
+        }
+        SwitchRow("Auflösung folgt dem Fenster", settings.dynamicResolution) { v -> store.update { it.copy(dynamicResolution = v) } }
+        SwitchRow("Touch als Trackpad (relativer Zeiger)", settings.touchMode == TouchMode.TRACKPAD) { v ->
+            store.update { it.copy(touchMode = if (v) TouchMode.TRACKPAD else TouchMode.DIRECT) }
+        }
+        SwitchRow("Audio-Brücke (PipeWire, experimentell)", settings.audio) { v -> store.update { it.copy(audio = v) } }
+        Text("Tastaturbelegung im Linux-Desktop", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("de" to "Deutsch (QWERTZ)", "us" to "US (QWERTY)").forEach { (k, title) ->
+                FilterChip(selected = settings.keymap == k, onClick = { store.update { it.copy(keymap = k) } }, label = { Text(title) })
+            }
+        }
+        Text(
+            "Skalierung, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

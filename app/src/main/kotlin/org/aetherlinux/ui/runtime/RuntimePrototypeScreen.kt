@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import org.aetherlinux.ui.components.AetherCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,7 +96,7 @@ fun RuntimePrototypeScreen(viewModel: RuntimePrototypeViewModel, modifier: Modif
             }
             run.probeExecution?.let { result ->
                 item {
-                    Card(Modifier.fillMaxWidth()) {
+                    AetherCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.runtime_output), style = MaterialTheme.typography.titleSmall)
                             SelectionContainer {

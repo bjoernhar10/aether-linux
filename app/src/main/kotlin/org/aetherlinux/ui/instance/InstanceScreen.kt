@@ -1,5 +1,13 @@
 package org.aetherlinux.ui.instance
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import org.aetherlinux.ui.components.PageHeader
+import org.aetherlinux.ui.components.Panel
+import org.aetherlinux.ui.components.SectionLabel
+import org.aetherlinux.ui.theme.Spacing
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +25,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import org.aetherlinux.ui.components.AetherCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,8 +80,11 @@ fun InstanceScreen(
     onOpenTerminal: (Int) -> Unit,
     /** Wechselt zum Desktop-Tab und startet KDE Plasma für diese Instanz. */
     onStartDesktop: (String) -> Unit,
-    onBack: () -> Unit,
+    /** `null` in der zweispaltigen Ansicht (Liste steht daneben). */
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Nach dem Löschen (die Instanz existiert nicht mehr). */
+    onDeleted: () -> Unit = { onBack?.invoke() },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val instance = state.instance
@@ -115,16 +126,21 @@ fun InstanceScreen(
         }
     }
 
-    LazyColumn(modifier, contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         item {
-            TextButton(onClick = onBack) { Text("← " + stringResource(R.string.back)) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(instance?.name ?: "…", style = MaterialTheme.typography.headlineMedium)
-                if (instance != null) TextButton(onClick = { rename = true }, enabled = !state.busy) { Text("Umbenennen") }
-            }
-            Text(
-                "${instance?.id} · ${stateLabel(instance?.state)}" + if (ready) " · ${statusLabel(activity.status)}" else "",
-                style = MaterialTheme.typography.bodyMedium,
+            PageHeader(
+                title = instance?.name ?: "…",
+                subtitle = "${instance?.id} · ${stateLabel(instance?.state)}" + if (ready) " · ${statusLabel(activity.status)}" else "",
+                navigation = onBack?.let { back ->
+                    {
+                        IconButton(onClick = back) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    }
+                },
+                actions = {
+                    if (instance != null) TextButton(onClick = { rename = true }, enabled = !state.busy) { Text("Umbenennen") }
+                },
             )
         }
         state.message?.let { msg ->
@@ -135,7 +151,7 @@ fun InstanceScreen(
         val progress = state.progress
         if (instance?.state == InstanceState.INSTALLING && state.operation == null || (progress != null && !progress.finished)) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                AetherCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(progress?.phase ?: "…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
                         val fraction = progress?.fraction
@@ -313,7 +329,7 @@ fun InstanceScreen(
                     }
                     if (state.backups.isEmpty()) Text("Keine internen Sicherungen.", style = MaterialTheme.typography.bodySmall)
                     state.backups.forEach { backup ->
-                        Card(Modifier.fillMaxWidth()) {
+                        AetherCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(backup.name, style = MaterialTheme.typography.bodyMedium)
                                 Text(
@@ -393,7 +409,7 @@ fun InstanceScreen(
                         if (runningNote.isNotEmpty()) append("\n\n$runningNote")
                     },
                     stringResource(context, R.string.instance_delete),
-                ) { viewModel.delete(onBack) }
+                ) { viewModel.delete(onDeleted) }
             }, enabled = state.operation?.finished != false) { Text(stringResource(R.string.instance_delete)) }
         }
     }
@@ -509,11 +525,9 @@ fun statusLabel(status: InstanceStatus): String = when (status) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
+    Panel(Modifier.fillMaxWidth()) {
+        SectionLabel(title)
+        content()
     }
 }
 
@@ -527,7 +541,7 @@ private fun InfoLine(label: String, value: String) {
 
 @Composable
 fun OperationCard(op: InstanceOperation, onCancel: () -> Unit, onDismiss: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    AetherCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(op.title, style = MaterialTheme.typography.titleMedium)
             val p = op.progress

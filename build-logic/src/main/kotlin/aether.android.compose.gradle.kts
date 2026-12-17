@@ -12,6 +12,7 @@ dependencies {
     val bom = platform(catalog.lib("androidx-compose-bom"))
     "implementation"(bom)
     "androidTestImplementation"(bom)
+    "testImplementation"(bom)
     "implementation"(catalog.lib("androidx-compose-ui"))
     "implementation"(catalog.lib("androidx-compose-ui-tooling-preview"))
     "implementation"(catalog.lib("androidx-compose-material3"))

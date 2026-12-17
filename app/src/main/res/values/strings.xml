@@ -2,19 +2,15 @@
 <resources>
     <string name="app_name">Aether Linux</string>
 
-    <string name="nav_home">Übersicht</string>
-    <string name="nav_compat">Kompatibilität</string>
-    <string name="nav_runtime">Runtime</string>
+    <string name="nav_dashboard">Übersicht</string>
+    <string name="nav_dashboard_short">Übersicht</string>
+    <string name="nav_instances">Linux-Instanzen</string>
+    <string name="nav_instances_short">Instanzen</string>
+    <string name="nav_files">Dateien</string>
+    <string name="nav_settings">Einstellungen</string>
+    <string name="nav_settings_short">Optionen</string>
     <string name="nav_terminal">Terminal</string>
-    <string name="nav_about">Info</string>
-
-    <string name="home_title">Übersicht</string>
-    <string name="home_device">Gerät</string>
-    <string name="home_runtime">Linux-Runtime</string>
-    <string name="home_instances">Instanzen</string>
     <string name="home_no_instances">Noch keine Linux-Instanz installiert.</string>
-    <string name="home_processes">Von Aether gestartete Prozesse: %1$d (Android-Limit systemweit: %2$d)</string>
-    <string name="runtime_available">Verfügbar</string>
 
     <string name="compat_title">Gerätekompatibilität</string>
     <string name="compat_intro">Prüft Android-Version, Architektur, Speicher und – über ein natives Testprogramm – die Sandbox-Regeln, von denen PRoot abhängt.</string>
@@ -35,15 +31,13 @@
     <string name="runtime_not_started">Nicht gestartet</string>
 
     <string name="about_title">Über Aether Linux</string>
-    <string name="about_body">Aether Linux ist freie Software (GPL-3.0-or-later). Keine Werbung, keine Abonnements, keine Telemetrie. Die App fordert derzeit keinerlei Berechtigungen an.</string>
-    <string name="about_version">Version %1$s</string>
-    <string name="about_phase">Entwicklungsstand: Phase 1 – technische Grundlage. Eine Linux-Umgebung ist noch nicht enthalten.</string>
+    <string name="about_body">Aether Linux ist freie Software (GPL-3.0-or-later). Keine Werbung, keine Abonnements, keine Telemetrie. Kein Root, kein ADB und kein Termux erforderlich.</string>
+    <string name="about_phase">Arch Linux ARM läuft unter PRoot im App-Speicher – ohne echten Kernel-Zugriff. systemd, Docker und Kernelmodule stehen daher nicht zur Verfügung.</string>
 
     <string name="status_pass">OK</string>
     <string name="status_info">Info</string>
     <string name="status_warn">Hinweis</string>
     <string name="status_fail">Fehler</string>
-    <string name="working">Läuft …</string>
     <string name="error_prefix">Fehler: %1$s</string>
 
     <!-- Phase 2: Linux-Runtime -->
@@ -74,7 +68,7 @@
     <string name="instance_delete">Instanz löschen</string>
     <string name="instance_retry">Installation fortsetzen</string>
     <string name="instance_limits">PRoot ist keine VM: kein systemd, keine Kernelmodule, kein Docker. Alle Linux-Benutzer laufen unter derselben Android-UID – es gibt keine Rechtetrennung im Gast.</string>
-    <string name="terminal_empty">Keine Sitzung. Öffne eine Instanz und starte ein Terminal.</string>
+    <string name="terminal_empty">Startet eine Login-Shell in der aktiven Linux-Instanz. Mehrere Tabs und geteilte Ansichten sind möglich.</string>
     <string name="terminal_close">Sitzung beenden</string>
     <string name="terminal_new_tab">Neuer Tab</string>
     <string name="terminal_settings">Terminal-Einstellungen</string>

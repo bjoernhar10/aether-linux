@@ -13,6 +13,8 @@ junit = "4.13.2"
 turbine = "1.2.1"
 androidxTestExt = "1.3.0"
 androidxTestRunner = "1.7.0"
+# JVM-UI-Tests (Compose unter Robolectric, inkl. Bildschirmfotos)
+robolectric = "4.18.1"
 # RootFS: Archiv-Entpacken (Apache-2.0) und OpenPGP-Signaturprüfung (MIT)
 commonsCompress = "1.28.0"
 bouncyCastle = "1.87"
@@ -61,6 +63,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExt" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
