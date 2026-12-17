@@ -5,18 +5,22 @@
 # Selbsttest aus. Auf x86_64 laufen die aarch64-Gastprogramme über
 # qemu-aarch64-static (PRoot --qemu). Das ersetzt KEINEN Test auf dem Gerät.
 #
-# Aufruf: tools/runtime-e2e/run-host-e2e.sh <arbeitsverzeichnis> [--devtools] [--terminal]
+# Aufruf: tools/runtime-e2e/run-host-e2e.sh <arbeitsverzeichnis> [--devtools] [--terminal] [--desktop]
 #   --terminal: zusätzlich Terminal-E2E (echtes PTY + Termux-Emulator mit bash,
 #               zsh, fish, htop, tmux, Neovim im Gast; engine/terminal)
+#   --desktop:  zusätzlich Desktop-E2E (TigerVNC-Sitzung mit Openbox + KDE-
+#               Anwendungen, bedient über den eigenen VNC-Client; engine/desktop)
 set -euo pipefail
 
 WORK=${1:?Arbeitsverzeichnis angeben (ca. 6 GB frei)}
 DEVTOOLS=false
 TERMINAL=false
+DESKTOP=false
 for arg in "${@:2}"; do
   case $arg in
     --devtools) DEVTOOLS=true ;;
     --terminal) TERMINAL=true ;;
+    --desktop) DESKTOP=true ;;
     *) echo "unbekannte Option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -46,4 +50,8 @@ echo "Bericht: $WORK/e2e/report.md"
 if $TERMINAL; then
   "$ROOT/gradlew" -p "$ROOT" :engine:terminal:testDebugUnitTest --tests 'com.termux.terminal.GuestPtyEndToEndTest' --rerun "${args[@]}"
   echo "Terminal-Bericht: $WORK/e2e/terminal-report.md"
+fi
+if $DESKTOP; then
+  "$ROOT/gradlew" -p "$ROOT" :engine:desktop:test --tests '*DesktopEndToEndTest*' --rerun "${args[@]}"
+  echo "Desktop-Bericht: $WORK/e2e/desktop-report.md (Bildschirmfotos: $WORK/e2e/desktop-*.png)"
 fi

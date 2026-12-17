@@ -50,6 +50,8 @@
     <string name="notification_channel">Linux-Sitzungen</string>
     <string name="notification_stop_all">Alle beenden</string>
     <string name="notification_setup">Installation läuft</string>
+    <string name="notification_desktop">Desktop läuft</string>
+    <string name="nav_desktop">Desktop</string>
     <string name="notification_selftest">Selbsttest läuft</string>
     <plurals name="notification_sessions">
         <item quantity="one">%d Linux-Sitzung aktiv</item>

@@ -27,4 +27,15 @@ class AppPathsTest {
     fun rejectsNonLibraryNames() {
         paths.nativeExecutable("proot")
     }
+
+    @Test
+    fun displayDirIsShortStableAndDistinct() {
+        val android = AppPaths(java.io.File("/data/user/0/org.aetherlinux/files"), java.io.File("/c"), java.io.File("/n"))
+        val id = "a".repeat(40)
+        val dir = android.displayDir(id)
+        org.junit.Assert.assertEquals(dir, android.displayDir(id))
+        org.junit.Assert.assertNotEquals(dir, android.displayDir("b"))
+        // Längster Socket-Pfad der Sitzung muss in sun_path (108 Byte inkl. NUL) passen.
+        org.junit.Assert.assertTrue(java.io.File(dir, "xdg/" + "x".repeat(32)).path.length < 108)
+    }
 }

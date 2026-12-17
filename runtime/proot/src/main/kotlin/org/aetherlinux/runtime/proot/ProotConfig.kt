@@ -36,6 +36,11 @@ data class ProotConfig(
     val fixSymlinkSize: Boolean = true,
     /** `-p`: Bindungen an Ports < 1024 auf höhere Ports umlenken (Apps dürfen das nicht). */
     val remapPrivilegedPorts: Boolean = true,
+    /**
+     * `--loopback-bind` (eigene PRoot-Erweiterung, ADR-030): jedes IPv4/IPv6-bind()
+     * auf 127.0.0.1/::1 zwingen – Server dieser Sitzung sind nie aus dem Netz erreichbar.
+     */
+    val loopbackBind: Boolean = false,
     /** `--ashmem-memfd`: memfd_create über ashmem nachbilden (nur Android; Kernel ohne memfd). */
     val emulateMemfdViaAshmem: Boolean = false,
     /** Nur für Host-Tests: fremde Architektur über qemu-user ausführen (`-q`). */

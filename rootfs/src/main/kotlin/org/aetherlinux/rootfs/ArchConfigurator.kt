@@ -38,6 +38,9 @@ class ArchConfigurator(
         if (files.readText(AUR_HELPER) != AurSupport.GUEST_BUILD_SCRIPT) {
             files.writeText(AUR_HELPER, AurSupport.GUEST_BUILD_SCRIPT, 0b111_101_101)
         }
+        if (files.readText(DesktopSupport.GUEST_PATH) != DesktopSupport.GUEST_SCRIPT) {
+            files.writeText(DesktopSupport.GUEST_PATH, DesktopSupport.GUEST_SCRIPT, 0b111_101_101)
+        }
     }
 
     fun writeResolvConf(files: GuestFiles, nameservers: List<String>) {

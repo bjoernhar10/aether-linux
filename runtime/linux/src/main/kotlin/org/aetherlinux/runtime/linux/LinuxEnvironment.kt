@@ -41,20 +41,37 @@ class LinuxEnvironment(
 ) {
     val files: GuestFiles get() = GuestFiles(rootfs)
 
-    /** Bereitet eine Sitzung vor und liefert den Host-Prozess für [command]. */
-    fun launchSpec(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): LaunchSpec {
+    /**
+     * Bereitet eine Sitzung vor und liefert den Host-Prozess für [command].
+     * [sessionBindings]: zusätzliche Bind-Mounts nur für diesen Prozess
+     * (z. B. das Display-Verzeichnis der Desktop-Sitzung). [loopbackOnly]:
+     * alle Netzwerk-Server dieses Prozessbaums nur an Loopback binden.
+     */
+    fun launchSpec(
+        command: GuestCommand,
+        timeout: Duration = DEFAULT_TIMEOUT,
+        sessionBindings: List<Binding> = emptyList(),
+        loopbackOnly: Boolean = false,
+    ): LaunchSpec {
         configurator.writeResolvConf(files, host.nameservers())
         configurator.refreshHelpers(files)
-        val bindings = GuestBindings(stateDirectory).prepare(host.facts()) + extraBindings
+        val bindings = GuestBindings(stateDirectory).prepare(host.facts()) + extraBindings + sessionBindings
         val effective = command.copy(environment = extraEnvironment + command.environment)
-        return runtime.withBindings(bindings).prepare(rootfs, effective).copy(timeout = timeout)
+        return runtime.withBindings(bindings).withLoopbackBind(loopbackOnly).prepare(rootfs, effective).copy(timeout = timeout)
     }
 
-    suspend fun run(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): ProcessResult =
-        runner.run(launchSpec(command, timeout))
+    suspend fun run(
+        command: GuestCommand,
+        timeout: Duration = DEFAULT_TIMEOUT,
+        sessionBindings: List<Binding> = emptyList(),
+    ): ProcessResult = runner.run(launchSpec(command, timeout, sessionBindings))
 
-    fun stream(command: GuestCommand, timeout: Duration = DEFAULT_TIMEOUT): Flow<ProcessEvent> =
-        runner.stream(launchSpec(command, timeout))
+    fun stream(
+        command: GuestCommand,
+        timeout: Duration = DEFAULT_TIMEOUT,
+        sessionBindings: List<Binding> = emptyList(),
+        loopbackOnly: Boolean = false,
+    ): Flow<ProcessEvent> = runner.stream(launchSpec(command, timeout, sessionBindings, loopbackOnly))
 
     companion object {
         val DEFAULT_TIMEOUT: Duration = 10.minutes

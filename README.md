@@ -42,7 +42,7 @@ deshalb PRoot und dessen ELF-Loader als `lib*.so` in der APK aus. PRoot fängt j
 die unveränderten Arch-Binaries, ohne dass Android einen direkten `execve()` auf
 eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 
-## Was funktioniert (Phase 2 und 3)
+## Was funktioniert (Phase 2, 3 und Desktop)
 
 - Instanz anlegen: Download (Fortschritt, Fortsetzung, Spiegel-Ausweichen), Signaturprüfung,
   sicheres Entpacken, Konfiguration, Ersteinrichtung (Keyring, `pacman -Syu`, Benutzer)
@@ -61,6 +61,21 @@ eine beschreibbare Datei sieht. Details und Belege: [docs/FEASIBILITY.md](docs/F
   Paketinstallation, Persistenz, Benutzer – Ergebnis teilbar
 - „Entwicklerwerkzeuge installieren“ (base-devel, git, python, nodejs, gcc, rust, openssh …)
 - AUR vorbereitet: `aether-aur-build fetch|install-deps|build|install` (ohne sudo, ADR-021)
+
+### Desktop (KDE-Anwendungen)
+
+- Reiter **Desktop**: Pakete prüfen und installieren (sichtbar im Terminal),
+  Sitzung starten, stoppen, neu starten; beim Stoppen enden alle Desktop-Prozesse
+- TigerVNC (Xvnc) mit integriertem Viewer; Openbox als Fenstermanager, tint2 als Taskleiste;
+  Dolphin, Konsole, Kate und KDE-Systemeinstellungen im Breeze-Stil; D-Bus-Sitzungsbus ohne
+  systemd; Software-Rendering (llvmpipe)
+- Vollbild, Auflösung folgt dem Fenster, DPI-Skalierung, Touch (direkt oder als Trackpad,
+  Rechtsklick per langem Drücken oder Zwei-Finger-Tippen, Scrollen mit zwei Fingern, Zoom),
+  Maus und Touchpad, physische Tastatur mit deutschem QWERTZ, gemeinsame Zwischenablage,
+  optionale Audio-Brücke (PulseAudio → App)
+- Nur lokal erreichbar: kein TCP-Port, Unix-Socket mit zufälligem Passwort pro Start
+- **Keine Plasma-Shell** (Plasma-Panel, KWin) und kein Discover: Plasma 6.8 braucht dafür
+  einen GPU-Render-Node, den Android Apps nicht gibt – Details in ADR-032
 
 ### Tastenkürzel im Terminal
 

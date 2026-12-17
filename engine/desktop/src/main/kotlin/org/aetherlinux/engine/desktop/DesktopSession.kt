@@ -1,0 +1,223 @@
+package org.aetherlinux.engine.desktop
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import org.aetherlinux.engine.desktop.vnc.VncAuth
+import org.aetherlinux.rootfs.DesktopSupport
+import org.aetherlinux.runtime.api.GuestCommand
+import org.aetherlinux.runtime.api.GuestUser
+import org.aetherlinux.runtime.api.ProcessEvent
+import org.aetherlinux.runtime.linux.LinuxEnvironment
+import org.aetherlinux.runtime.proot.Binding
+
+/** Einstellungen, die beim Start der Sitzung gelten (Auflösung folgt danach per RFB). */
+data class DesktopOptions(
+    val audio: Boolean = false,
+    /** XKB-Layout im Gast; „de“ = deutsche QWERTZ-Tastatur. */
+    val keymap: String = "de",
+) {
+    init {
+        require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
+    }
+
+    companion object {
+        val KEYMAP = Regex("[a-z]{2,3}(\\([a-z0-9_]+\\))?")
+    }
+}
+
+/**
+ * Eine grafische Sitzung (ADR-030): `aether-desktop session` läuft als ein
+ * PRoot-Prozessbaum, dessen Display-Verzeichnis ein privates App-Verzeichnis
+ * ist (Bind-Mount nach `/run/aether-display`). Alle Netzwerk-Server dieses
+ * Prozessbaums werden von PRoot an Loopback gebunden (`--loopback-bind`); der
+ * VNC-Server selbst hat gar keinen TCP-Port, nur `vnc.sock` (Modus 0600) mit
+ * zufälligem VNC-Passwort pro Start.
+ *
+ * Beenden: Die App legt `stop` an, das Gast-Skript beendet Xvnc, D-Bus und
+ * alle Anwendungen geordnet; reicht das nicht, wird PRoot beendet, und
+ * `--kill-on-exit` beendet jeden verbliebenen Gast-Prozess.
+ */
+class DesktopSession(
+    private val env: LinuxEnvironment,
+    /** Host-Verzeichnis; der Pfad muss kurz sein (Unix-Socket-Pfade ≤ 107 Byte). */
+    val displayDirectory: File,
+    private val user: GuestUser,
+    private val scope: CoroutineScope,
+    private val passwordSource: () -> String = VncAuth::randomPassword,
+) {
+    private val _state = MutableStateFlow<DesktopState>(DesktopState.Stopped)
+    val state: StateFlow<DesktopState> = _state.asStateFlow()
+
+    private val _log = MutableStateFlow<List<String>>(emptyList())
+
+    /** Die letzten Zeilen der Gast-Ausgabe (Diagnose in der Oberfläche). */
+    val log: StateFlow<List<String>> = _log.asStateFlow()
+
+    private val lock = Mutex()
+    private var job: Job? = null
+
+    /** VNC-Passwort der laufenden Sitzung (nur im Speicher der App). */
+    @Volatile
+    var password: String? = null
+        private set
+
+    val socketFile: File get() = File(displayDirectory, SOCKET)
+    val audioFifo: File get() = File(displayDirectory, AUDIO_FIFO)
+
+    init {
+        require(displayDirectory.isAbsolute) { "display directory must be absolute" }
+        // sun_path: 108 Byte inkl. NUL – Reserve für Sockets unter xdg/ (z. B. xdg/pulse/native)
+        require(File(displayDirectory, "xdg/" + "x".repeat(32)).path.length < 108) {
+            "display directory path too long for unix sockets: $displayDirectory"
+        }
+    }
+
+    suspend fun start(mode: DisplayMode, options: DesktopOptions = DesktopOptions()) = lock.withLock {
+        val current = _state.value
+        if (current is DesktopState.Starting || current is DesktopState.Running) return@withLock
+        _state.value = DesktopState.Starting
+        _log.value = emptyList()
+        val pw = passwordSource()
+        try {
+            prepareDirectory(mode, options, pw)
+        } catch (e: java.io.IOException) {
+            _state.value = DesktopState.Failed("Display-Verzeichnis: ${e.message}")
+            return@withLock
+        }
+        password = pw
+        val command = GuestCommand(
+            listOf("/" + DesktopSupport.GUEST_PATH, "session"),
+            user,
+            environment = mapOf("AETHER_DISPLAY_DIR" to DesktopSupport.GUEST_DISPLAY_DIR),
+        )
+        val bindings = listOf(Binding(displayDirectory.path, DesktopSupport.GUEST_DISPLAY_DIR))
+        job = scope.launch {
+            val watcher = launch { awaitReady(mode) }
+            env.stream(command, Duration.INFINITE, bindings, loopbackOnly = true).collect { event ->
+                when (event) {
+                    is ProcessEvent.Stdout -> append(event.line)
+                    is ProcessEvent.Stderr -> append(event.line)
+                    is ProcessEvent.Finished -> {
+                        watcher.cancel()
+                        val r = event.result
+                        _state.value = when {
+                            _state.value == DesktopState.Stopping -> DesktopState.Stopped
+                            r.launchError != null -> DesktopState.Failed("Start fehlgeschlagen: ${r.launchError}")
+                            r.exitCode == 0 -> DesktopState.Stopped
+                            else -> DesktopState.Failed(failureText(r.exitCode))
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /** Geordnet beenden; nach [grace] wird der Prozessbaum hart beendet. */
+    suspend fun stop(grace: Duration = 20.seconds) = lock.withLock {
+        val running = job ?: return@withLock
+        if (_state.value is DesktopState.Stopped) return@withLock
+        _state.value = DesktopState.Stopping
+        try {
+            File(displayDirectory, STOP).writeText("")
+        } catch (e: java.io.IOException) {
+            append("Stopp-Anforderung nicht geschrieben: ${e.message}")
+        }
+        if (withTimeoutOrNull(grace) { running.join() } == null) {
+            append("Sitzung reagiert nicht – Prozesse werden beendet")
+            running.cancel()
+            running.join()
+        }
+        job = null
+        password = null
+        _state.value = DesktopState.Stopped
+        cleanSecrets()
+    }
+
+    suspend fun restart(mode: DisplayMode, options: DesktopOptions = DesktopOptions()) {
+        stop()
+        start(mode, options)
+    }
+
+    private suspend fun awaitReady(mode: DisplayMode) {
+        val ready = File(displayDirectory, READY)
+        // Erster Start eines Gerätes ist langsam (Schriftarten-Cache, D-Bus-Aktivierung).
+        withTimeoutOrNull(5.minutes) {
+            while (!(ready.exists() && socketFile.exists())) delay(200.milliseconds)
+        } ?: run {
+            append("Sitzung nicht rechtzeitig bereit")
+            return
+        }
+        if (_state.value == DesktopState.Starting) _state.value = DesktopState.Running(mode)
+    }
+
+    private fun prepareDirectory(mode: DisplayMode, options: DesktopOptions, pw: String) {
+        val dir = displayDirectory.toPath()
+        Files.createDirectories(dir)
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+        listOf(READY, STOP, SOCKET, AUDIO_FIFO).forEach { File(displayDirectory, it).delete() }
+        writePrivate(PASSWORD, VncAuth.obfuscatedPasswordFile(pw))
+        writePrivate(CONFIG, sessionConfig(mode, options).toByteArray())
+    }
+
+    private fun writePrivate(name: String, bytes: ByteArray) {
+        val file = File(displayDirectory, name).toPath()
+        Files.deleteIfExists(file)
+        Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        Files.write(file, bytes)
+    }
+
+    private fun cleanSecrets() {
+        File(displayDirectory, PASSWORD).delete()
+        File(displayDirectory, XAUTHORITY).delete()
+    }
+
+    private fun append(line: String) {
+        val lines = _log.value
+        _log.value = (if (lines.size >= MAX_LOG) lines.drop(lines.size - MAX_LOG + 1) else lines) + line
+    }
+
+    private fun failureText(exit: Int?): String = when (exit) {
+        2 -> "Display-Verzeichnis oder Passwort fehlt"
+        3 -> "Desktop-Pakete fehlen – bitte zuerst installieren"
+        4 -> "X11-Autorisierung (xauth) fehlgeschlagen"
+        5 -> "TigerVNC (Xvnc) konnte nicht starten – siehe xvnc.log"
+        null -> "Sitzung abgebrochen"
+        else -> "Sitzung beendet mit Code $exit"
+    } + (_log.value.lastOrNull()?.let { " ($it)" } ?: "")
+
+    companion object {
+        const val SOCKET = "vnc.sock"
+        const val READY = "ready"
+        const val STOP = "stop"
+        const val PASSWORD = "vnc.passwd"
+        const val CONFIG = "session.conf"
+        const val XAUTHORITY = "xauthority"
+        const val AUDIO_FIFO = "audio.fifo"
+        private const val MAX_LOG = 200
+
+        /** Inhalt von `session.conf`; das Gast-Skript liest nur geprüfte Schlüssel. */
+        fun sessionConfig(mode: DisplayMode, options: DesktopOptions): String = buildString {
+            append("WIDTH=").append(mode.width.coerceIn(320, 8192)).append('\n')
+            append("HEIGHT=").append(mode.height.coerceIn(240, 8192)).append('\n')
+            append("DPI=").append(mode.dpi.coerceIn(48, 480)).append('\n')
+            append("AUDIO=").append(if (options.audio) 1 else 0).append('\n')
+            append("KEYMAP=").append(options.keymap).append('\n')
+        }
+    }
+}

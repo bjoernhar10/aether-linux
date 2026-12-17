@@ -1,0 +1,23 @@
+package org.aetherlinux.rootfs
+
+/**
+ * Gast-Hilfsprogramm der Desktop-Sitzung (ADR-030..032): startet TigerVNC
+ * (Xvnc, nur Unix-Socket), den D-Bus-Sitzungsbus ohne systemd, Openbox,
+ * tint2 und – optional – die Audio-Brücke. Der Quelltext liegt als Ressource
+ * `aether-desktop.sh` neben dieser Klasse.
+ */
+object DesktopSupport {
+    const val GUEST_PATH = "usr/local/bin/aether-desktop"
+
+    /** Aufruf im Gast. */
+    const val GUEST_COMMAND = "/usr/local/bin/aether-desktop"
+
+    /** Gastpfad des Display-Verzeichnisses (Bind-Mount eines App-Verzeichnisses). */
+    const val GUEST_DISPLAY_DIR = "/run/aether-display"
+
+    val GUEST_SCRIPT: String by lazy {
+        val stream = DesktopSupport::class.java.getResourceAsStream("aether-desktop.sh")
+            ?: error("aether-desktop.sh fehlt in den Ressourcen")
+        stream.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+}

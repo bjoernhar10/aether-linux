@@ -1,0 +1,71 @@
+package org.aetherlinux.desktop
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Wie Fingereingaben auf dem Desktop wirken. */
+enum class TouchMode {
+    /** Finger = Zeiger: Tippen klickt an der berührten Stelle. */
+    DIRECT,
+    /** Bildschirm als Trackpad: der Zeiger bewegt sich relativ. */
+    TRACKPAD,
+}
+
+/** Obergrenze der Desktop-Auflösung (Software-Rendering, ADR-030). */
+enum class ResolutionLimit(val maxPixels: Long, val title: String) {
+    LOW(1280L * 800L, "Niedrig (bis 1280×800)"),
+    MEDIUM(1920L * 1200L, "Mittel (bis 1920×1200)"),
+    NATIVE(Long.MAX_VALUE / 4, "Bildschirmauflösung"),
+}
+
+data class DesktopSettings(
+    /** Skalierung der Linux-Oberfläche; null = aus der Pixeldichte. */
+    val scale: Float? = null,
+    val resolution: ResolutionLimit = ResolutionLimit.MEDIUM,
+    /** Desktop-Größe folgt dem Fenster (RFB SetDesktopSize). */
+    val dynamicResolution: Boolean = true,
+    val audio: Boolean = false,
+    val touchMode: TouchMode = TouchMode.DIRECT,
+    val keymap: String = "de",
+) {
+    companion object {
+        val SCALE_CHOICES = listOf(null, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+    }
+}
+
+/** Dauerhafte Ablage der Desktop-Einstellungen (SharedPreferences, nur lokal). */
+class DesktopSettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("desktop", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<DesktopSettings> = _settings.asStateFlow()
+
+    fun update(transform: (DesktopSettings) -> DesktopSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        prefs.edit()
+            .putFloat("scale", next.scale ?: 0f)
+            .putString("resolution", next.resolution.name)
+            .putBoolean("dynamicResolution", next.dynamicResolution)
+            .putBoolean("audio", next.audio)
+            .putString("touchMode", next.touchMode.name)
+            .putString("keymap", next.keymap)
+            .apply()
+    }
+
+    private fun load(): DesktopSettings {
+        val d = DesktopSettings()
+        return DesktopSettings(
+            scale = prefs.getFloat("scale", 0f).takeIf { it > 0f },
+            resolution = enumOr(prefs.getString("resolution", null), d.resolution),
+            dynamicResolution = prefs.getBoolean("dynamicResolution", d.dynamicResolution),
+            audio = prefs.getBoolean("audio", d.audio),
+            touchMode = enumOr(prefs.getString("touchMode", null), d.touchMode),
+            keymap = prefs.getString("keymap", null) ?: d.keymap,
+        )
+    }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        enumValues<E>().firstOrNull { it.name == name } ?: default
+}

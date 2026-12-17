@@ -26,6 +26,9 @@ class ProotRuntime(private val config: ProotConfig) : LinuxRuntime {
     /** Dieselbe Runtime mit anderen Bind-Mounts (pro Instanz). */
     fun withBindings(bindings: List<Binding>): ProotRuntime = ProotRuntime(config.copy(bindings = bindings))
 
+    /** Dieselbe Runtime mit erzwungener Loopback-Bindung aller Netzwerk-Server (Desktop-Sitzung). */
+    fun withLoopbackBind(enabled: Boolean): ProotRuntime = ProotRuntime(config.copy(loopbackBind = enabled))
+
     companion object {
         /** Dateinamen in nativeLibraryDir (müssen mit `lib` beginnen und auf `.so` enden). */
         const val PROOT_LIBRARY = "libproot.so"

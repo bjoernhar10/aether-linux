@@ -18,6 +18,12 @@
    Termux-Emulator wertet die Ausgabe aus. Geprüft: Farben (256/True Color), UTF-8 und
    breite Zeichen, Resize, htop, tmux, Neovim, zsh, fish (fehlende Pakete werden mit
    pacman installiert). Bericht: `<arbeitsverzeichnis>/e2e/terminal-report.md`.
+9. optional (`--desktop`): Desktop-E2E (`engine/desktop`, `DesktopEndToEndTest`):
+   installiert fehlende Desktop- und Audio-Pakete, startet die echte `DesktopSession`
+   (TigerVNC über Unix-Socket, PRoot `--loopback-bind`) und prüft mit dem RFB-Client der App
+   Sicherheit (Socket-Rechte, Passwort, kein TCP), Bild, Größenänderung, deutsche Tastatur,
+   Zwischenablage in beide Richtungen, Audio-Brücke und dass der Stopp alle Prozesse beendet.
+   Bericht und Screenshots: `<arbeitsverzeichnis>/e2e/desktop-report.md`, `desktop-*.png`.
 
 Ergebnis: `<arbeitsverzeichnis>/e2e/report.md`. Ein erneuter Lauf verwendet
 die vorhandene Installation weiter (Persistenztest über Läufe hinweg).

@@ -19,7 +19,29 @@ object PackageProfiles {
     /** Interaktive Terminal-Programme (Phase 3, im Host-E2E-Test geprüft). */
     val TERMINAL = PackageProfile("terminal", "Terminal-Werkzeuge", listOf("tmux", "neovim", "htop", "zsh", "fish"))
 
-    val ALL = listOf(ESSENTIALS, TERMINAL, DEVELOPMENT)
+    /**
+     * Grafische Sitzung (Phase 4, ADR-030..032): TigerVNC als Display-Server,
+     * Openbox + tint2, die geforderten KDE-Anwendungen mit Breeze. Bewusst ohne
+     * plasma-desktop/plasma-workspace/kwin: Plasma 6.8 läuft ohne GPU-Render-Node
+     * nicht (ADR-032) und würde nur Speicher belegen. Discover ist nicht enthalten
+     * (PackageKit/Flatpak sind unter PRoot nicht nutzbar).
+     */
+    val DESKTOP = PackageProfile(
+        "desktop", "KDE-Desktop (TigerVNC)",
+        listOf(
+            "tigervnc", "xorg-xauth", "xorg-setxkbmap", "xorg-xrdb", "xorg-xsetroot", "dbus",
+            "openbox", "tint2", "kded", "breeze", "breeze-icons", "ttf-dejavu",
+            "dolphin", "konsole", "kate", "systemsettings",
+        ),
+    )
+
+    /** Optionale lokale Audio-Brücke der Desktop-Sitzung (PipeWire → FIFO → Android). */
+    val DESKTOP_AUDIO = PackageProfile(
+        "desktop-audio", "Desktop-Audio",
+        listOf("pulseaudio", "libpulse"),
+    )
+
+    val ALL = listOf(ESSENTIALS, TERMINAL, DEVELOPMENT, DESKTOP, DESKTOP_AUDIO)
 
     private val PACKAGE = Regex("[a-z0-9@_+][a-z0-9@._+-]{0,99}")
 
@@ -44,6 +66,12 @@ object PackageCompatibility {
         "docker" to Note(Level.UNSUPPORTED, "Benötigt Namespaces, cgroups und Overlay-Mounts – unter PRoot und ohne Root nicht verfügbar."),
         "podman" to Note(Level.UNSUPPORTED, "Wie Docker: Namespaces/cgroups fehlen."),
         "flatpak" to Note(Level.UNSUPPORTED, "Benötigt Namespaces (bubblewrap)."),
+        "discover" to Note(Level.UNSUPPORTED, "Braucht PackageKit (System-D-Bus + Root-Dienst) oder Flatpak – beides unter PRoot nicht nutzbar; Pakete mit pacman verwalten."),
+        "packagekit" to Note(Level.UNSUPPORTED, "Benötigt den System-D-Bus und einen als root laufenden Dienst."),
+        "plasma-desktop" to Note(Level.UNSUPPORTED, "Plasma 6.8 benötigt KWin, und KWin braucht ohne GPU-Render-Node unlösbar DRI3/GBM (ADR-032). Die Desktop-Sitzung nutzt Openbox + KDE-Anwendungen."),
+        "plasma-meta" to Note(Level.UNSUPPORTED, "Siehe plasma-desktop."),
+        "kwin" to Note(Level.UNSUPPORTED, "Verschachtelte Backends und Screencast benötigen einen DRM-Render-Node (ADR-032)."),
+        "tigervnc" to Note(Level.WORKS, "Xvnc als Display-Server der Desktop-Sitzung (nur Unix-Socket)."),
         "linux-aarch64" to Note(Level.UNSUPPORTED, "Kernel und Kernelmodule werden nie geladen; der Android-Kernel läuft weiter."),
         "dkms" to Note(Level.UNSUPPORTED, "Kernelmodule können nicht geladen werden."),
         "strace" to Note(Level.UNSUPPORTED, "ptrace ist bereits durch PRoot belegt."),

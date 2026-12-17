@@ -28,6 +28,18 @@ class AppPaths(
 
     fun rootfsDir(instanceId: String): File = File(instanceDir(instanceId), "rootfs")
 
+    /**
+     * Display-Verzeichnis der Desktop-Sitzung einer Instanz (privat, 0700).
+     * Unix-Socket-Pfade sind auf 107 Byte begrenzt; deshalb ein kurzer,
+     * aus der Instanz-Id abgeleiteter Name statt der Id selbst.
+     */
+    fun displayDir(instanceId: String): File {
+        require(SAFE_SEGMENT.matches(instanceId)) { "invalid instance id: $instanceId" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(instanceId.toByteArray())
+        val name = digest.take(4).joinToString("") { "%02x".format(it) }
+        return File(File(filesDir, "d"), name)
+    }
+
     /** Programm aus der APK. Android extrahiert nur Dateien `lib*.so`. */
     fun nativeExecutable(fileName: String): File {
         require(NATIVE_NAME.matches(fileName)) { "native executables must be named lib*.so: $fileName" }

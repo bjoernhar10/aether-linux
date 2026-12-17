@@ -353,3 +353,76 @@ Hinweis: Unter qemu-user heißt das tmux-Fenster `qemu-aarch64-static` (O-33).
 | `ProotInstrumentedTest.terminalSessionRunsShellOnPty` (Termux-PTY unter Android) | nur kompiliert; braucht Gerät |
 | Release-APK (R8) mit Signaturprüfung | kein Gerät – O-23 |
 | Hintergrundbetrieb ≥ 1 h, Phantom-Prozess-Limit | kein Gerät – Gate G3/G4 |
+
+## Desktop-Phase – 2026-12-17 (KDE-Anwendungen über TigerVNC)
+
+### Umgebung
+
+Wie Phase 3: x86_64-Container ohne KVM und ohne Android-Gerät; JDK 21, Android SDK/NDK r30.
+Host-gebautes PRoot (mit Patch 0002 `--loopback-bind`) und `qemu-aarch64-static`;
+Arch-Linux-ARM-RootFS aus T-22. Gast-Pakete: tigervnc 1.16.2, openbox 3.6.1, tint2 17.0.2,
+dolphin/konsole/kate/krfb 26.12.0, systemsettings/breeze/kwin/plasma-workspace 6.8.4, kded 6.33.0,
+qt6-base 6.12.1, mesa 26.3.2, dbus 1.16.6, pulseaudio 17.0, labwc 0.20.3, wayvnc 0.10.2.
+Der Host-Test läuft als root, das Gerät dagegen als App-UID (siehe O-40).
+
+### T-31 Untersuchung der Display-Backends (manuell, im Gast)
+
+| Versuch | Ergebnis |
+|---|---|
+| Plasma-X11-Sitzung | `plasma-x11-session`, `kwin-x11` nicht im Repository |
+| `kwin_wayland` (X11-Backend) in Xvnc | Abbruch: „X11 server is missing support for DRI3 1.2+, which the nested X11 backend requires“, auch mit `KWIN_COMPOSE=Q`/`O` |
+| `kwin_wayland` in cage | Exit 1, `zwp_pointer_constraints_v1` fehlt |
+| `kwin_wayland` in sway (headless, pixman) | „requires compositing … quit“ |
+| `kwin_wayland --virtual` + plasmashell ohne systemd | startet (plasmashell, kded6, Xwayland, Portal), aber „Found no render device!“ – Screencast ohne Allocator |
+| `krfb-virtualmonitor` | Segfault (gdb: `memcmp` ← `rfbShowCursor` ← `rfbSendFramebufferUpdate`, Framebuffer NULL); lauscht auf 0.0.0.0 |
+| plasmashell unter labwc / X11 | zeichnet nichts (`ScreenPool` braucht `kde_output_order_v1`) |
+| labwc (headless) + wayvnc `-u` (Unix-Socket) | funktioniert; Konsole über den eigenen RFB-Client korrekt dargestellt |
+| Xvnc + Openbox + tint2 + KDE-Anwendungen | funktioniert → gewählt (ADR-030) |
+| PipeWire + pipewire-pulse + WirePlumber ohne systemd | WirePlumber dauerhaft ≈ 100 % CPU (> 2,5 min), `pactl` ohne Verbindung → verworfen |
+| PulseAudio (`-n`, eigene Konfiguration, `module-pipe-sink`) | Senke `aether` aktiv, 40 s FIFO-Strom = 40,3 s × 192 000 B/s, Testsignal vollständig angekommen |
+
+### T-32 Desktop Ende-zu-Ende (`DesktopEndToEndTest`, 5 Tests, alle bestanden)
+
+Aufruf: `tools/runtime-e2e/run-host-e2e.sh --desktop` (bzw. `./gradlew :engine:desktop:test
+--tests '*DesktopEndToEndTest*' -Paether.e2e.dir=…`). Die echte `DesktopSession` startet
+`aether-desktop session` über `LinuxEnvironment` (PRoot, `--loopback-bind`), der Test verbindet
+sich mit dem RFB-Client der App über den Unix-Socket.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Start bis `Running` (Pakete bereits installiert) | 2 s bis `ready`; Taskleiste/Konsole erscheinen einige Sekunden später (qemu) |
+| `vnc.sock` | Rechte `rw-------`; Display-Verzeichnis 0700 |
+| abstrakte X11-Sockets (`@/tmp/.X11-unix/…` in `/proc/net/unix`) | 0 |
+| Xvnc-Aufruf | `-rfbport -1 -rfbunixpath … -rfbunixmode 0600 -SecurityTypes VncAuth -nolisten tcp -nolisten local` |
+| falsches Passwort / ohne Passwort | „Authentication failed“ / keine unterstützte Sicherheitsart `[2]` |
+| Desktop gezeichnet | 68 Farben (Taskleiste mit Startern und Uhr), Screenshot `desktop-1-start.png` |
+| Größenänderung per SetDesktopSize | 1280×800 → 1024×640 bestätigt |
+| Strg+Alt+T öffnet Konsole, Tastatur (Belegung `de`) | getippt „äöüÄÖÜß@€µ{}[]|~“, im Gast identisch angekommen |
+| Zwischenablage Android → Linux | `xclip -o` liefert „Grüße aus Android – 😀 ok“ |
+| Zwischenablage Linux → Android | Client erhält „Linux sagt: Größe ✓“ |
+| Stopp | `Stopped`, 0 verbliebene Prozesse, Socket und Passwortdatei entfernt |
+| Audio-Brücke (Start mit `audio = true`, `pacat` 1 s Rauschen) | 4711 KiB in ≈ 25 s aus `audio.fifo` gelesen (Echtzeit-Rate), 186 KiB ≠ 0 (= 1 s Signal), Stopp entfernt die FIFO |
+
+Zusätzlich manuell: PRoot `--loopback-bind` – ein Gast-Server, der `0.0.0.0` (TCP und UDP)
+anfordert, lauscht tatsächlich auf `127.0.0.1` (`/proc/net/tcp`, `/proc/net/udp`).
+
+### T-33 Build, Unit-Tests, Lint
+
+`./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest --rerun-tasks` → erfolgreich.
+
+| Modul | Tests | übersprungen | Fehler |
+|---|---|---|---|
+| `:engine:desktop` (RFB-Client gegen Referenzdaten, VNC-Auth gegen `vncpasswd`, `KeyTranslator`, `Viewport`, `DesktopCheck`, Sitzungskonfiguration, `DisplayModeCalculator`) | 26 | 2 (E2E/Diagnose ohne `-Paether.e2e.dir`) | 0 |
+| `:rootfs` (u. a. `DesktopSupportTest`: `bash -n`, Sicherheitsflags, manipulierte `session.conf` wird nicht ausgeführt) | 27 | 0 | 0 |
+| `:runtime:proot` (u. a. `--loopback-bind`) | 10 | 0 | 0 |
+| `:storage` (u. a. kurzer Display-Pfad < 108 Byte) | 5 | 0 | 0 |
+| übrige Module | 216 | 5 | 0 |
+
+### Nicht durchgeführt (mit Grund)
+
+| Test | Grund |
+|---|---|
+| Desktop-Viewer in der App (`DesktopView`: `LocalSocket`, Touch, Maus, Touchpad-Gesten, Bildschirmtastatur, Vollbild, AudioTrack) | kein Gerät/Emulator (kein KVM) – O-34; nur kompiliert und gelintet. RFB-Protokoll, Tastatur-Keysyms und Zwischenablage sind im Host-E2E mit demselben Client geprüft |
+| Leistung (Bildrate, Startzeit) auf dem Tablet | kein Gerät – O-35, Gate G5 |
+| Hardwarebeschleunigung | kein Render-Node auf Android (ADR-032); im Host-Test ebenfalls keiner |
+| KDE Discover | nicht kompatibel, nicht installiert (ADR-032) |

@@ -6,13 +6,13 @@
 | O-02 | Tatsächliche Seitengröße des Geräts (4 KB oder 16 KB)? | `aether-probe` (`page_size`) | 1 |
 | O-03 | Welche Syscalls blockiert der App-seccomp-Filter auf Android 16 tatsächlich (SIGSYS vs. ENOSYS)? | `aether-probe` (`syscall_*`) | 1 |
 | O-04 | Sind Hardlinks im Datenverzeichnis wirklich verweigert (Erwartung) und wie reagiert `link()` (EACCES/EPERM)? | `aether-probe` (`fs_hardlink`) | 1 |
-| O-05 | Läuft `kwin_wayland --x11-display` mit llvmpipe performant genug in einem App-X11-Server? Alternativ KWin `--virtual` + KRdp? | Prototyp | 5 |
+| O-05 | ~~Läuft `kwin_wayland --x11-display` …?~~ – **geklärt (ADR-032):** nein; verschachteltes KWin braucht DRI3/GBM, `--virtual` + krfb/KRdp braucht für den Screencast einen Render-Node. Umgesetzt: Xvnc + KDE-Anwendungen (ADR-030) | – | erledigt |
 | O-06 | Welche Tastenkürzel fängt Android 16 / Amazon-UI vor der App ab (Meta, Alt+Tab, Meta+Leertaste)? Gibt es eine für Drittanbieter-Apps zulässige API, sie zu erhalten? | Gerätetest, Doku-Recherche | 5 |
 | O-07 | virglrenderer mit Android-GLES auf Mali-G720: Stabilität und GL-Version? | Prototyp | 6 |
 | O-08 | Vertriebsweg: Sind Google-Play-/Amazon-Appstore-Richtlinien (Codeausführung, `specialUse`-FGS) erfüllbar, oder ausschließlich GitHub/F-Droid? | Richtlinienprüfung | 7 |
 | O-09 | Paketname / App-ID final festlegen (Platzhalter `org.aetherlinux`) – Domain verfügbar? | Projektentscheidung | 1 |
 | O-10 | ~~UI-Technik~~ **entschieden:** Jetpack Compose + Material 3. Terminal- und Desktop-Ansicht werden später per `AndroidView` (View/SurfaceView) eingebettet. | – | erledigt |
-| O-11 | Wie viele Prozesse umfasst eine minimale Plasma-Sitzung unter PRoot real, und wie weit lässt sie sich verschlanken? | Messung | 5 |
+| O-11 | Prozesszahl der Desktop-Sitzung auf dem Gerät messen (Xvnc, dbus-daemon, kded6, tint2, openbox und von KDE nachgestartete Dienste plus die Anwendungen; Zahl nicht gemessen) – relevant für das Phantom-Limit (O-22) | Messung auf dem Gerät | 5 |
 | O-12 | ~~pacman ≥ 7 unter PRoot~~ – **geklärt (Host/qemu):** pacman 7.1.0 läuft mit `DisableSandboxFilesystem`, `DisableSandboxSyscalls`, ohne `CheckSpace` und ohne `DownloadUser` (ADR-020, TESTLOG T-24). Auf dem Gerät zu bestätigen | Gerätetest | 2 |
 | O-13 | Arch-Linux-ARM-Signaturschlüssel: **geklärt** – `68B3537F…2BDBE6A6` signiert den Tarball und steht als `archlinuxarm-trusted` im Paket `archlinuxarm-keyring` (ADR-018). **Offen:** Rotation – ein neuer Schlüssel erfordert ein App-Update; die App meldet dann „Signatur ungültig“ statt still zu akzeptieren | App-Update-Prozess | 7 |
 | O-14 | Amazon-Gerätespezifikationsseite ließ sich in Phase 0 nur über Suchmaschinen-Auszüge lesen (dynamische Seite); RAM-Varianten (12/16 GB?) noch zu bestätigen | Erneuter Abruf / Gerät | 1 |
@@ -35,3 +35,10 @@
 | O-31 | Meta-/Windows-Taste und System-Kürzel (Alt+Tab, Meta+…) fängt Android vor der App ab (vgl. O-06); im Terminal deshalb keine Kürzel auf Meta. Ob Fire OS zusätzlich Strg+Umschalt+… belegt, ist offen | Gerätetest | 3 |
 | O-32 | Sitzungen leben im App-Prozess: Beendet Android den Prozess trotz Foreground Service (Speicherdruck, Phantom-Limit O-22), sind Sitzungen weg – es gibt kein Wiederverbinden. Für dauerhafte Sitzungen `tmux` im Gast benutzen (läuft aber ebenfalls nur so lange wie PRoot) | Phase 4 | 4 |
 | O-33 | Host-E2E unter qemu-user: tmux zeigt als Fensternamen `qemu-aarch64-static` (Prozessname des Emulators im Host-Test). Auf dem Gerät läuft kein qemu, erwartet wird der Shell-Name – zu bestätigen | Gerätetest | 3 |
+| O-34 | Desktop-Viewer auf dem Gerät ungeprüft (kein Gerät/Emulator, O-16): `LocalSocket` auf den Socket im App-Verzeichnis, Touch-/Maus-/Touchpad-Eingabe, Bildschirmtastatur, AudioTrack-Latenz, Vollbild auf Fire OS. Geprüft sind der RFB-Client gegen echtes Xvnc und die Sitzung im Gast (TESTLOG T-32) | Gerätetest | 5 (Gate G5) |
+| O-35 | Leistung des Software-Renderings (llvmpipe) auf dem Mali-Tablet unbekannt; die Standardgrenze 1920×1200 ist geschätzt. Keine GPU-Beschleunigung ohne Render-Node (virgl/Venus wäre eine spätere Option, O-07) | Messung auf dem Gerät | 6 |
+| O-36 | Keine Plasma-Shell (Panel, Plasma-Widgets, KWin-Effekte, Plasma-Systemeinstellungsmodule, die KWin/plasmashell voraussetzen); KDE Discover inkompatibel (PackageKit/Flatpak). Neu prüfen, wenn KWin ein Ausgabe-Backend ohne Render-Node erhält oder Android Render-Nodes freigibt (ADR-032) | Beobachten | – |
+| O-37 | Skalierung, Tastaturbelegung und Audio wirken erst beim nächsten Sitzungsstart (Xft.dpi/setxkbmap/PulseAudio werden beim Start gesetzt); die Auflösung ändert sich dagegen live | Verbesserung | 6 |
+| O-38 | Tasten, die Android/Fire OS vor der App abfängt (Meta/Windows-Taste, Alt+Tab, vgl. O-06/O-31), erreichen den Linux-Desktop nicht | Gerätetest | 5 |
+| O-39 | Audio-Brücke: Latenz ≈ 100 ms+ (Pipe + AudioTrack-Puffer), nur Wiedergabe (kein Mikrofon). PipeWire wird nicht verwendet (WirePlumber 100 % CPU ohne systemd, ADR-030); Anwendungen, die nur PipeWire sprechen, haben keinen Ton | Verbesserung | 6 |
+| O-40 | Host-E2E läuft als root: Dateien mit echtem Besitzer ≠ root (z. B. Home von `useradd`) verhalten sich anders als auf dem Gerät, wenn ein Programm Capabilities abgibt (pulseaudio). Der Test stellt den Gerätezustand her (Besitz = Host-Benutzer); auf dem Gerät zu bestätigen | Gerätetest | 5 |

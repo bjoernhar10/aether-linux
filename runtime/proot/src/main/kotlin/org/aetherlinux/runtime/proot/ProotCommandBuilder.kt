@@ -39,6 +39,7 @@ object ProotCommandBuilder {
             if (config.emulateMemfdViaAshmem) add("--ashmem-memfd")
             if (config.fixSymlinkSize) add("-L")
             if (config.remapPrivilegedPorts) add("-p")
+            if (config.loopbackBind) add("--loopback-bind")
             if (config.killOnExit) add("--kill-on-exit")
             config.qemuExecutable?.let { add("--qemu=${it.path}") }
             config.bindings.forEach { add("--bind=${it.toArgument()}") }

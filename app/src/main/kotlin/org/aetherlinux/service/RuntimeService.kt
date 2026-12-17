@@ -36,6 +36,7 @@ class RuntimeService : Service() {
         val tracker = (application as AetherApplication).container.foregroundTracker
         if (intent?.action == ACTION_STOP_ALL) {
             (application as AetherApplication).container.sessionManager.terminateAll()
+            (application as AetherApplication).container.desktopManager.stop()
         }
         if (!tracker.isActive()) {
             stopSelf()
@@ -111,6 +112,7 @@ class ForegroundTracker(private val context: Context) : ForegroundRequests {
         val setup = keys.any { it.startsWith("setup-") }
         return buildList {
             if (sessions > 0) add(context.resources.getQuantityString(R.plurals.notification_sessions, sessions, sessions))
+            if (keys.contains("desktop")) add(context.getString(R.string.notification_desktop))
             if (setup) add(context.getString(R.string.notification_setup))
             if (keys.any { it.startsWith("selftest-") }) add(context.getString(R.string.notification_selftest))
         }.joinToString(" · ")

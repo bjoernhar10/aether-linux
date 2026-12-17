@@ -121,6 +121,7 @@ set(PROOT_SOURCES
     extension/hidden_files/hidden_files.c
     extension/mountinfo/mountinfo.c
     extension/port_switch/port_switch.c
+    extension/loopback_bind/loopback_bind.c
     extension/sysvipc/sysvipc.c extension/sysvipc/sysvipc_msg.c
     extension/sysvipc/sysvipc_sem.c extension/sysvipc/sysvipc_shm.c
     extension/link2symlink/link2symlink.c

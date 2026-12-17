@@ -31,7 +31,7 @@ Prüfung über GPG-Signatur gegen einen in der App gepinnten Schlüssel (nicht n
 Download nur auf ausdrückliche Nutzeraktion. Keine eigenen vorgefertigten Images im ersten Schritt.
 
 ## ADR-005 – Desktop: verschachteltes `kwin_wayland` in App-eigenem X11-Server, llvmpipe zuerst
-**Status:** vorläufig (Gate G5)
+**Status:** ersetzt durch ADR-030/032 (Nested-KWin braucht DRI3/GBM, siehe ADR-032)
 **Kontext:** Plasma ≥ 6.8 ist Wayland-only; kein DRM/KMS, kein `/dev/dri`, kein logind;
 Mali-GPU ohne freien Treiberzugang.
 **Entscheidung:** Ein X11-Server in der App rendert in eine Android-`Surface`; darin läuft
@@ -275,3 +275,89 @@ Umlaute, ß, €, Box- und Braille-Zeichen geprüft (fontTools). Alternativen: S
 eine per Storage Access Framework importierte TTF/OTF (geprüft mit `Typeface.Builder`, max.
 32 MiB, nur im App-Speicher). Schriftgröße 6–40 sp über Strg+Plus/Minus, Pinch oder Einstellungen;
 Größenänderung ändert Zeilen/Spalten und meldet sie per SIGWINCH.
+
+## ADR-030 – Desktop: TigerVNC (Xvnc) über Unix-Socket, D-Bus ohne systemd, KDE-Anwendungen unter Openbox
+**Status:** angenommen (Desktop-Phase)
+**Kontext:** Gewünscht ist ein möglichst vollständiger KDE-Plasma-Desktop mit TigerVNC und
+integriertem Viewer als bevorzugtem Backend. Plasma 6.8 läuft mit diesem Backend nicht (ADR-032).
+**Entscheidung:**
+- **Display:** TigerVNC `Xvnc` (X11-Server mit eingebautem VNC-Server) im Gast. Die Sitzung startet
+  `aether-desktop session` (Ressource `aether-desktop.sh`, von der App nach `/usr/local/bin`
+  geschrieben) als **ein** PRoot-Prozessbaum.
+- **Fenster/Panel:** Openbox (kleiner X11-Fenstermanager, eigene Konfiguration mit deutschem Menü)
+  und tint2 (Taskleiste mit Startern für Dolphin, Konsole, Kate, Systemeinstellungen, Uhr).
+  KDE-Anwendungen laufen als X11-Clients (`QT_QPA_PLATFORM=xcb`) mit Breeze-Stil, Breeze-Icons
+  und Breeze-Dark-Farben; `kded6` liefert KDE-Hintergrunddienste. Baloo-Indizierung ist aus.
+- **D-Bus:** `dbus-run-session` – ein Sitzungsbus ohne systemd/logind, endet mit der Sitzung.
+- **Rendering:** Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`). Hardwarebeschleunigung nur mit
+  nachgewiesen nutzbarem DRM-Render-Node (`aether-desktop check` meldet `RENDER_NODE=`); Android
+  gibt Apps keinen, daher derzeit nie.
+- **Pakete:** `PackageProfiles.DESKTOP` (16 Pakete, keine Meta-Pakete wie `plasma`/`kde-applications`,
+  kein Discover, kein Baloo-Index) + optional `DESKTOP_AUDIO` (`pulseaudio`, `libpulse`).
+  Die Installation läuft sichtbar in einem Terminal (`pacman -Syu --needed`).
+- **Sicherheit (nur lokal erreichbar):**
+  - Xvnc ohne TCP-Port (`-rfbport -1`), nur Unix-Socket `vnc.sock` mit Modus 0600
+    (`-rfbunixpath`, `-rfbunixmode 0600`) im privaten App-Verzeichnis `files/d/<hash>` (0700),
+    im Gast als `/run/aether-display` eingebunden. Andere Apps erreichen das Verzeichnis nicht
+    (Android-Sandbox, eigene UID, SELinux).
+  - Zusätzlich `SecurityTypes VncAuth` mit **zufälligem Passwort pro Start** (nur im Speicher der App
+    und als 0600-Datei während der Sitzung; wird beim Stopp gelöscht).
+  - X11: `-nolisten tcp -nolisten local` (kein TCP, kein abstrakter Socket, den jede App erreichen
+    könnte), MIT-Magic-Cookie über `xauth`.
+  - PRoot-Erweiterung `--loopback-bind` (eigener Patch 0002) für den ganzen Sitzungs-Prozessbaum:
+    jeder `bind()` auf eine Nicht-Loopback-Adresse wird auf 127.0.0.1/::1 umgeschrieben.
+  - Sitzungskonfiguration wird geparst und validiert, nie per `source` ausgeführt; `umask 077`.
+- **Steuerung:** Dateien im Display-Verzeichnis (`session.conf`, `vnc.passwd`, `ready`, `stop`).
+  Stoppen: App legt `stop` an → Skript beendet Sitzung und Xvnc (TERM, nach 10 s KILL); danach
+  beendet PRoot (`--kill-on-exit`) jeden Rest. Kein Desktop-Prozess bleibt zurück (E2E geprüft).
+- **Audio (optional):** PulseAudio ohne Netzwerk-Module, `module-pipe-sink` mit
+  `use_system_clock_for_timing` schreibt s16le/48 kHz/Stereo in die FIFO `audio.fifo`; die App spielt
+  sie mit `AudioTrack` ab. PipeWire+WirePlumber wurde verworfen: WirePlumber lief ohne
+  systemd/logind dauerhaft mit 100 % CPU, `pactl` bekam keine Verbindung.
+**Alternativen:** Wayland mit labwc (headless, pixman) + wayvnc (`-u`, Unix-Socket) – geprüft und
+lauffähig (Konsole wurde korrekt dargestellt), aber ohne Mehrwert gegenüber Xvnc (keine
+Plasma-Shell möglich, zusätzlicher Compositor, Xwayland für X11-Programme nötig).
+
+## ADR-031 – Desktop-Viewer: eigener RFB-Client, Eingabe als Zeichen-Keysyms
+**Status:** angenommen (Desktop-Phase)
+- **Client:** eigener RFB-3.8-Client (`engine/desktop/vnc`, ohne Android-Abhängigkeit, gegen echtes
+  Xvnc getestet): VNC-Auth, Raw, CopyRect, ZRLE, DesktopSize/ExtendedDesktopSize
+  (SetDesktopSize = dynamische Auflösung), LastRect, Cursor (Zeiger lokal gezeichnet),
+  Zwischenablage klassisch und „Extended Clipboard“ (UTF-8). Keine Fremdbibliothek, kein JNI.
+  Verbindung über `LocalSocket` (Dateisystem-Namespace) auf `vnc.sock`.
+- **Tastatur:** Zeichentasten werden als das Zeichen gesendet, das die **Android**-Belegung erzeugt
+  (deutsches QWERTZ inkl. AltGr und Tottasten, die lokal komponiert werden); Xvnc ordnet fehlende
+  Keysyms selbst zu. Steuer-, Funktions- und Modifikatortasten als Keysyms; AltGr wird nicht
+  weitergereicht (das Zeichen enthält ihn schon). Loslassen sendet genau den Keysym des Drückens.
+  Im Gast wird zusätzlich `setxkbmap de` gesetzt (Anzeige in Anwendungen, eigene Kürzel).
+- **Zeiger:** Maus absolut mit allen Tasten und Rad; Android-14+-Touchpad-Gesten (Zwei-Finger-Wischen
+  = Scrollen, Spreizen = Zoom). Touch: „direkt“ (Tippen = Klick, langes Drücken bzw.
+  Zwei-Finger-Tippen = Rechtsklick, Ziehen, zwei Finger = Scrollen, Spreizen = Zoom/Verschieben) oder
+  „Trackpad“ (relativer Zeiger, langes Drücken hält die linke Taste).
+- **DPI:** Skalierung (automatisch aus der Pixeldichte oder 100–300 %) setzt `-dpi` und `Xft.dpi`
+  (96 × Skalierung) beim Start; Qt/KDE skaliert Schrift und Oberflächen danach.
+- **Auflösung:** begrenzt (Standard 1920×1200 Pixel-Fläche) wegen Software-Rendering; folgt der
+  Fenstergröße (Android 16 erzwingt frei skalierbare Fenster).
+
+## ADR-032 – Warum keine Plasma-Shell (plasmashell/KWin) – Untersuchung mit Plasma 6.8.4
+**Status:** angenommen (Desktop-Phase); bei neuen Plasma-Versionen oder GPU-Zugang neu prüfen
+Geprüft im Arch-Linux-ARM-RootFS (Dezember 2026, Plasma 6.8.4, unter PRoot + qemu-user):
+1. **X11-Sitzung:** existiert nicht mehr (`plasma-x11-session`, `kwin-x11` nicht im Repository).
+2. **KWin verschachtelt in Xvnc (X11-Backend):** Abbruch „X11 server is missing support for DRI3 1.2+,
+   which the nested X11 backend requires“ – auch mit `KWIN_COMPOSE=Q`/`O`.
+3. **KWin verschachtelt in einem Wayland-Compositor:** in cage Abbruch (fehlendes
+   `zwp_pointer_constraints_v1`); in sway (headless, pixman) „requires compositing … quit“ – das
+   Wayland-Backend braucht GBM/dmabuf.
+4. **`kwin_wayland --virtual`:** startet, die vollständige Plasma-Sitzung (plasmashell, kded6,
+   Xwayland, Portal) läuft ohne systemd. **Aber** es gibt keinen Weg, das Bild auszugeben: der
+   Screencast (PipeWire) braucht einen Render-Node-Allocator auch für MemFd-Puffer („Found no render
+   device!“); `krfb-virtualmonitor` stürzt daraufhin ab (NULL-Framebuffer vor dem ersten Bild,
+   Backtrace `rfbShowCursor`) und lauscht zudem fest auf 0.0.0.0. KRdp beruht ebenfalls auf dem KWin-Screencast (nicht separat getestet).
+5. **plasmashell unter anderem Compositor/X11:** zeichnet nichts – `ScreenPool` erhält Bildschirme nur
+   über das KWin-eigene Protokoll `kde_output_order_v1`.
+**Folge:** Ein echter Plasma-Desktop braucht einen zugänglichen DRM-Render-Node; Android gibt Apps
+keinen. Umgesetzt wird daher ADR-030: KDE-Anwendungen und -Dienste (Dolphin, Konsole, Kate,
+Systemeinstellungen, kded6, Breeze) in einer X11-Sitzung mit Openbox/tint2. **KDE Discover** ist
+nicht kompatibel (braucht PackageKit mit systemd-/polkit-Diensten bzw. Flatpak mit Namespaces) und
+wird nicht installiert; Pakete installiert man mit pacman. Hardwarebeschleunigung: keine (kein
+`/dev/dri`); virgl/Venus wären eine spätere Option.

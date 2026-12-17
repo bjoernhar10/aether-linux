@@ -8,6 +8,8 @@ import org.aetherlinux.compat.CompatibilityChecker
 import org.aetherlinux.core.DefaultDispatcherProvider
 import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.core.DispatcherProvider
+import org.aetherlinux.desktop.DesktopManager
+import org.aetherlinux.desktop.DesktopSettingsStore
 import org.aetherlinux.instance.FileInstanceRepository
 import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.linux.AndroidHostEnvironment
@@ -46,6 +48,8 @@ interface AppContainer {
     val sessionManager: SessionManager
     val terminalSettings: TerminalSettingsStore
     val terminalWorkspace: TerminalWorkspace
+    val desktopManager: DesktopManager
+    val desktopSettings: DesktopSettingsStore
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -104,6 +108,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val terminalSettings: TerminalSettingsStore by lazy { TerminalSettingsStore(appContext) }
 
     override val terminalWorkspace: TerminalWorkspace by lazy { TerminalWorkspace() }
+
+    override val desktopSettings: DesktopSettingsStore by lazy { DesktopSettingsStore(appContext) }
+
+    override val desktopManager: DesktopManager by lazy {
+        DesktopManager(linuxManager, paths, foregroundTracker, applicationScope)
+    }
 
     override val sessionManager: SessionManager by lazy {
         SessionManager(appContext, linuxManager, foregroundTracker, terminalSettings, applicationScope)

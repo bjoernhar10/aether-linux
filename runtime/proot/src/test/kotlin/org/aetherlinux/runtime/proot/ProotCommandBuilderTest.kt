@@ -101,4 +101,14 @@ class ProotCommandBuilderTest {
         assertFalse(bindings.any { it.guestPath == "/proc/loadavg" })
         assertTrue(bindings.any { it.guestPath == "/dev/shm" && File(it.hostPath).isDirectory })
     }
+
+    @Test
+    fun loopbackBindAddsProotExtensionOption() {
+        val spec = ProotRuntime(config).withLoopbackBind(true).prepare(rootfs, GuestCommand(listOf("/usr/bin/true")))
+        val args = spec.arguments
+        assertEquals(1, args.count { it == "--loopback-bind" })
+        // Option steht vor dem Gast-Befehl (wird von PRoot, nicht vom Gast ausgewertet).
+        assert(args.indexOf("--loopback-bind") < args.indexOf("/usr/bin/env"))
+        assertEquals(0, ProotCommandBuilder.build(config, rootfs, GuestCommand(listOf("/usr/bin/true"))).arguments.count { it == "--loopback-bind" })
+    }
 }

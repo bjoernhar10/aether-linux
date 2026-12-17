@@ -23,6 +23,7 @@ Quelltext (dieses Verzeichnis) mit ausliefern bzw. verlinken.
 | Nr. | Datei | Änderung | Grund |
 |---|---|---|---|
 | 0001 | `proot/src/extension/ashmem_memfd/ashmem_memfd.c` | `#include <string.h>` ergänzt | `strcmp`/`memset` ohne Prototyp – NDK-r30-Clang bricht mit `-Werror=implicit-function-declaration` ab |
+| 0002 | `proot/src/extension/loopback_bind/loopback_bind.c` (neu), `extension/extension.h`, `cli/proot.h`, `cli/proot.c`, `GNUmakefile` | Neue Option `--loopback-bind`: beim Eintritt in `bind()` werden IPv4-Adressen außer 127.0.0.0/8 durch `127.0.0.1` und IPv6-Adressen außer `::1` durch `::1` ersetzt (v4-gemappt: `::ffff:127.0.0.1`) | Desktop-Sitzung (ADR-030): kein Netzwerk-Server des Prozessbaums (D-Bus-, KDE-, X-, Audio-Dienste oder Benutzerprogramme) darf außerhalb des Geräts erreichbar sein, auch wenn ein Programm `0.0.0.0` anfordert |
 | – | `talloc/replace.h` | eigene, minimale Ersetzung von Sambas `lib/replace` | talloc.c braucht nur wenige Makros; Sambas Buildsystem (waf) wird nicht übernommen |
 
 Nicht übernommen: Termux-spezifische Build-Skripte, `src/GNUmakefile`

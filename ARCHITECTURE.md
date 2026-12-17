@@ -107,36 +107,45 @@ Tarball mit Fortsetzung → OpenPGP-Prüfung (ADR-018) → Platzprüfung (3 GiB)
 Verschieben + Marker → `ArchBootstrap` im Gast (Keyring, Kernel-Pakete entfernen,
 `pacman -Syu`, optional Benutzer) → Instanz `READY`. Fortschritt und Protokoll als StateFlow.
 
-## 5. Grafik- und Eingabepfad (KDE Plasma)
+## 5. Grafik- und Eingabepfad (Desktop)
 
-**Randbedingung:** Plasma ≥ 6.8 hat keine X11-Sitzung mehr; Arch liefert nur Wayland-Plasma.
-Es gibt unter Android weder DRM/KMS noch `/dev/dri` noch logind.
+**Randbedingungen:** Plasma 6.8 hat keine X11-Sitzung mehr, und KWin braucht für jede
+verschachtelte oder exportierbare Ausgabe einen DRM-Render-Node. Android gibt Apps weder
+`/dev/dri` noch DRM/KMS oder logind. Eine vollständige Plasma-Shell ist deshalb nicht
+lauffähig; die Untersuchung steht in ADR-032.
 
-**Gewählter Startweg (ADR-005): verschachteltes KWin in einem App-eigenen X11-Server.**
+**Umsetzung (ADR-030/031):** KDE-Anwendungen laufen in einer X11-Sitzung von TigerVNC.
 
 ```
-Android Surface  ◄── X11-Server (in der App, rendert in Surface, empfängt Android-Input)
-                        ▲  X11-Protokoll über Unix-Socket (im RootFS sichtbar als /tmp/.X11-unix/X0)
-                        │
-                  kwin_wayland --x11-display :0   (KWin-X11-Backend = Fenster im X-Server)
-                        ▲  Wayland
-                  plasmashell, KDE-Apps; X11-Apps über Xwayland (von KWin gestartet)
+App-Prozess                                  PRoot-Prozessbaum (--loopback-bind, --kill-on-exit)
+───────────                                  ──────────────────────────────────────────────────
+DesktopManager ── start/stop/restart ──►  aether-desktop session
+  │  schreibt session.conf, vnc.passwd       ├─ Xvnc :1 -rfbport -1 -rfbunixpath …/vnc.sock (0600)
+  │  wartet auf ready, legt stop an          │         -SecurityTypes VncAuth -nolisten tcp/local
+  │                                          └─ dbus-run-session ─ aether-desktop inner
+DesktopView (RFB-Client)                          ├─ [pulseaudio → module-pipe-sink → audio.fifo]
+  ◄── LocalSocket ──► files/d/<hash>/vnc.sock     ├─ kded6, tint2 (Taskleiste)
+AudioBridge ◄── FIFO ── files/d/<hash>/audio.fifo └─ openbox ─ Dolphin, Konsole, Kate, systemsettings6 …
 ```
 
-- Rendering: Mesa **llvmpipe** (EGL auf X11) im RootFS. Später **virgl** (Server in der App,
-  nutzt Android-GLES), siehe FEASIBILITY §9.
-- Eingabe: Android `KeyEvent`/`MotionEvent` → X11-Events. Maus über
-  `View.requestPointerCapture()` für relative Bewegung; Hardware-Tastatur mit
-  Scancode-Weitergabe. Systemkürzel, die Android selbst abfängt (z. B. Meta-/Alt-Tab-
-  Kombinationen), sind offen (OPEN-ISSUES O-06).
-- Auflösung folgt der Fenstergröße (Android 16 erzwingt Resizability) → RandR-Resize.
+- Das Display-Verzeichnis `files/d/<hash>` (0700, kurzer Pfad wegen der 108-Byte-Grenze für
+  Unix-Socket-Pfade) wird im Gast als `/run/aether-display` eingebunden. Es enthält Socket,
+  Konfiguration, Passwortdatei, Xauthority, `XDG_RUNTIME_DIR` (`xdg/`) und Protokolle.
+- Rendering: Mesa llvmpipe. Hardwarebeschleunigung wird nur bei nachgewiesen nutzbarem
+  Render-Node erwogen (`aether-desktop check`); auf Android ist das derzeit nie der Fall.
+- Eingabe: Zeichentasten als Unicode-/Latin-1-Keysyms gemäß Android-Belegung (deutsches
+  QWERTZ, AltGr, Tottasten), Steuer- und Modifikatortasten als Keysyms; Maus absolut mit allen
+  Tasten und Rad; Touch direkt oder als Trackpad; Zoom per Spreizen (ADR-031).
+- Auflösung folgt der Fenstergröße über RFB `SetDesktopSize` (Xvnc `-AcceptSetDesktopSize`),
+  begrenzt auf eine einstellbare Pixelfläche. DPI-Skalierung über `-dpi` und `Xft.dpi` beim Start.
+- Zwischenablage: Xvnc-Selektion `CLIPBOARD` ⇄ Android `ClipboardManager` (UTF-8 über
+  Extended Clipboard).
+- Beenden: Die App legt `stop` an; das Skript beendet Sitzung und Xvnc. Danach beendet PRoot
+  jeden verbliebenen Prozess, und die App löscht Passwort und Xauthority.
 
-**Alternativen (nicht verworfen):**
-
-- *KWin `--virtual`-Backend + RDP (KRdp) oder VNC*, Client in der App. Einfacher zu integrieren,
-  aber höhere Latenz und doppelte Kopie.
-- *Eigener Wayland-Host in der App* (Wayland-Compositor, der Clients direkt in Android-Surfaces
-  rendert). Bestes Ergebnis, größter Aufwand – Langfristoption.
+**Geprüfte, nicht gewählte Wege (ADR-032):** verschachteltes KWin (braucht DRI3 bzw. GBM),
+`kwin_wayland --virtual` mit krfb oder KRdp (Screencast braucht einen Render-Node),
+labwc + wayvnc (lauffähig, aber ohne Mehrwert gegenüber Xvnc).
 
 ## 6. Sicherheit und Datenschutz
 
@@ -148,6 +157,10 @@ Android Surface  ◄── X11-Server (in der App, rendert in Surface, empfängt
   der Gast sieht. Es gibt keine Rechtetrennung im Gast.
 - PRoot ist **keine Sicherheitsgrenze**: Linux-Prozesse haben die vollen Rechte der App-UID.
   Die Android-Sandbox der App ist die Sicherheitsgrenze.
+- Desktop-Sitzung: kein Netzwerk-Port. VNC nur über einen Unix-Socket (0600) im privaten
+  App-Verzeichnis plus zufälliges VNC-Passwort pro Start; X11 ohne TCP und ohne abstrakten Socket
+  (MIT-Cookie); jeder `bind()` des Sitzungs-Prozessbaums wird von PRoot auf Loopback gezwungen
+  (`--loopback-bind`, ADR-030). Die Audio-Brücke ist eine FIFO im selben Verzeichnis.
 - Externer Speicher nur über Storage Access Framework, nie pauschal `MANAGE_EXTERNAL_STORAGE`
   (ggf. später optional).
 
@@ -180,7 +193,7 @@ Plattformzugriffe.
 | Terminal Engine | `:engine:terminal-emulator` | Android + NDK | Termux `TerminalEmulator`, `TerminalSession`, `KeyHandler`, `termux.c` → `libtermux.so` (Quelltext in `third_party/termux-terminal`, ADR-027) |
 | Terminal-Ansicht | `:engine:terminal-view` | Android | Termux `TerminalView`, `TerminalRenderer`, Textauswahl |
 | Terminal-Anbindung | `:engine:terminal` | Android | `GuestTerminalSession` (Sitzung im Gast, Lebenszyklus), `TerminalShortcuts`, `TerminalSettings`, Terminal-E2E-Test |
-| Desktop Engine | `:engine:desktop` | JVM | `DesktopEngine`-Schnittstelle, `DisplayModeCalculator` |
+| Desktop Engine | `:engine:desktop` | JVM | `DesktopSession` (Start/Stopp der Gast-Sitzung), RFB-Client (`vnc/`), `KeyTranslator`, `Viewport`, `DisplayModeCalculator`, `DesktopCheck` |
 | RootFS Management | `:rootfs` | JVM | `RootfsSource`, `HttpsDownloader`, `OpenPgpSignatureVerifier`, `RootfsExtractor`, `ArchConfigurator`, `AurSupport`, `RootfsInstaller`, `GuestFiles` |
 | Storage Management | `:storage` | Android | `AppPaths` (einzige Pfadquelle, `lib*.so`-Regel), `StorageInfo` (StatFs) |
 | Instance Management | `:instance` | JVM | `Instance`, `FileInstanceRepository` (JSON, atomares Schreiben, StateFlow) |

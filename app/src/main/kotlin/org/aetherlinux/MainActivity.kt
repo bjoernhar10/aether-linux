@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.aetherlinux.ui.AetherApp
+import org.aetherlinux.ui.desktop.DesktopKeyRouter
 import org.aetherlinux.ui.terminal.TerminalKeyRouter
 import org.aetherlinux.ui.theme.AetherTheme
 
@@ -20,7 +21,7 @@ class MainActivity : ComponentActivity() {
         val original = window.callback
         window.callback = object : Window.Callback by original {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-                TerminalKeyRouter.dispatch(event) || original.dispatchKeyEvent(event)
+                DesktopKeyRouter.dispatch(event) || TerminalKeyRouter.dispatch(event) || original.dispatchKeyEvent(event)
         }
         val container = (application as AetherApplication).container
         setContent {

@@ -79,19 +79,26 @@ Sitzungen überleben App-Wechsel und Bildschirmdrehung.
 **Gate G4:** 50+ Linux-Prozesse laufen 1 h stabil (mit deaktivierter
 Kindprozess-Beschränkung); ohne Deaktivierung erscheint eine verständliche Warnung.
 
-## Phase 5 – Grafischer Desktop (KDE Plasma)
+## Phase 5 – Grafischer Desktop (KDE) 🔶 (vorgezogen; Code fertig, auf Host geprüft, Gate G5 auf dem Gerät offen)
 
-- X11-Display-Server in der App (Basis Termux:X11-Code), Rendering in `Surface`
-- Eingabe: Tastatur (Scancodes, Layouts), Maus mit Pointer Capture, Scrollen, Touch
-- `kwin_wayland --x11-display` verschachtelt, Xwayland, `plasmashell`, dbus-Sitzungsbus
-- llvmpipe-Rendering, dynamische Auflösung bei Fenstergrößenänderung
+- [x] Display-Backend untersucht (ADR-032): Plasma 6.8 ohne X11-Sitzung; KWin verschachtelt und
+      `--virtual` mit Screencast brauchen einen DRM-Render-Node → keine Plasma-Shell unter Android
+- [x] TigerVNC (Xvnc) nur über Unix-Socket, zufälliges Passwort, X11 ohne TCP/abstrakten Socket,
+      PRoot `--loopback-bind` (ADR-030)
+- [x] Integrierter RFB-Client: Raw/CopyRect/ZRLE, dynamische Auflösung, Cursor, Zwischenablage UTF-8
+- [x] Sitzung: D-Bus ohne systemd, Openbox, tint2, kded6, Dolphin, Konsole, Kate, Systemeinstellungen;
+      Start, Stopp (alle Prozesse enden), Neustart; automatische Paketinstallation
+- [x] Viewer: Vollbild, DPI-Skalierung, Touch (direkt/Trackpad), Maus, Touchpad-Gesten,
+      physische Tastatur mit deutschem QWERTZ (ADR-031)
+- [x] Optionale Audio-Brücke (PulseAudio → FIFO → AudioTrack)
+- [ ] Gerätetest (Tablet), Leistung messen; KDE Discover bleibt inkompatibel
 
-**Gate G5:** Plasma-Desktop startet in < 60 s, Dolphin/Konsole/Kate nutzbar,
-Fenster verschieben ≥ 20 fps bei 1920×1260 (Skalierung), Tastatur/Maus vollständig.
+**Gate G5:** Desktop startet auf dem Tablet in < 60 s, Dolphin/Konsole/Kate nutzbar,
+Fenster verschieben flüssig bei 1920×1200, Tastatur/Maus/Touch vollständig, Stopp beendet alle Prozesse.
 
 ## Phase 6 – Integration & Leistung
 
-- Audio (PipeWire/Pulse → AAudio), Zwischenablage, Benachrichtigungen
+- ~~Audio, Zwischenablage~~ (Desktop: erledigt in Phase 5), Benachrichtigungen
 - GPU-Beschleunigung über virglrenderer (Android-GLES-Backend)
 - Leistungsprofiling (PRoot-seccomp-Pfad, I/O)
 

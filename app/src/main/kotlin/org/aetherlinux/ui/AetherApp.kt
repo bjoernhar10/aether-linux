@@ -46,6 +46,8 @@ import org.aetherlinux.ui.home.HomeViewModel
 import org.aetherlinux.ui.instance.InstanceScreen
 import org.aetherlinux.ui.instance.InstanceViewModel
 import org.aetherlinux.ui.terminal.TerminalScreen
+import org.aetherlinux.ui.desktop.DesktopScreen
+import org.aetherlinux.ui.desktop.DesktopIcon
 import org.aetherlinux.ui.runtime.RuntimePrototypeScreen
 import org.aetherlinux.ui.runtime.RuntimePrototypeViewModel
 
@@ -53,6 +55,7 @@ enum class Destination(@StringRes val label: Int, val icon: ImageVector) {
     HOME(R.string.nav_home, Icons.Filled.Home),
     COMPAT(R.string.nav_compat, Icons.Filled.CheckCircle),
     TERMINAL(R.string.nav_terminal, Icons.Filled.PlayArrow),
+    DESKTOP(R.string.nav_desktop, DesktopIcon),
     RUNTIME(R.string.nav_runtime, Icons.Filled.Build),
     ABOUT(R.string.nav_about, Icons.Filled.Info),
 }
@@ -75,6 +78,7 @@ fun AetherApp(container: AppContainer) {
         }
     }
     var openInstance by rememberSaveable { mutableStateOf<String?>(null) }
+    var desktopFullscreen by rememberSaveable { mutableStateOf(false) }
     val homeViewModel: HomeViewModel = viewModel {
         HomeViewModel(container.instanceRepository, container.linuxRuntime, container.processSupervisor) { name, user ->
             container.linuxManager.createAndInstall(name, user)
@@ -103,6 +107,20 @@ fun AetherApp(container: AppContainer) {
                 }
             }
             Destination.TERMINAL -> TerminalScreen(container.sessionManager, container.terminalWorkspace, container.terminalSettings, modifier)
+            Destination.DESKTOP -> DesktopScreen(
+                manager = container.desktopManager,
+                settingsStore = container.desktopSettings,
+                instances = container.instanceRepository,
+                linux = container.linuxManager,
+                onInstall = { instanceId, script ->
+                    val session = container.sessionManager.open(instanceId, org.aetherlinux.runtime.api.GuestUser.ROOT, "Desktop-Installation", script)
+                    container.terminalWorkspace.update { it.select(session.id) }
+                    current = Destination.TERMINAL
+                },
+                fullscreen = desktopFullscreen,
+                onFullscreenChange = { desktopFullscreen = it },
+                modifier = modifier,
+            )
             Destination.COMPAT -> CompatibilityScreen(compatViewModel, modifier)
             Destination.RUNTIME -> RuntimePrototypeScreen(runtimeViewModel, modifier)
             Destination.ABOUT -> AboutScreen(BuildConfig.VERSION_NAME, modifier)
@@ -110,7 +128,10 @@ fun AetherApp(container: AppContainer) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= 600.dp) {
+        if (current == Destination.DESKTOP && desktopFullscreen) {
+            // Vollbild: ohne Navigation und Systemleisten, der Desktop füllt das Fenster.
+            content(Modifier.fillMaxSize())
+        } else if (maxWidth >= 600.dp) {
             Scaffold { padding ->
                 Row(Modifier.padding(padding)) {
                     NavigationRail {
