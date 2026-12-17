@@ -699,3 +699,20 @@ nicht auf dem Tablet.
   - F-4: Foreground Service ruft vor dem Stoppen immer `startForeground()` auf.
 - Neu: `DesktopSessionFailureTest`, `ForegroundTrackerTest`, zwei Fälle in `RfbClientTest`,
   `ForegroundLifecycleInstrumentedTest` (nur kompiliert, kein Gerät).
+
+### T-44 Veröffentlichungsvorbereitung: reproduzierbarer Build, Workflows (ADR-042)
+
+Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
+
+- Zwei Release-Builds in verschiedenen Verzeichnissen unterschieden sich zunächst in
+  `libproot.so`, `libtermux.so`, `libaetherprobe.so` (absolute Pfade in `__FILE__`/Debug-Infos,
+  danach nur noch Build-IDs durch den CMake-Hash-Ordner in `DW_AT_comp_dir` bzw. im
+  `generated/`-Include-Pfad von PRoot). Nach `-ffile-prefix-map`, `-ffile-compilation-dir=.` und
+  der Abbildung des PRoot-Build-Ordners: Commit `307f359` als Arbeitsverzeichnis und als
+  frischer Klon mit anderem SDK-Pfad ohne Build-Cache → `app-release-unsigned.apk` bytegleich
+  (`b35e3bf1…027a`).
+- Vollbuild: 398 Tests, 9 übersprungen, 0 Fehler; Lint 27 alte Hinweise; Host-PRoot gebaut und
+  gestartet.
+- `sign-apk.sh` mit Wegwerf-Schlüssel, `compare-apks.sh`, `check-and-hash.sh` (inkl.
+  Negativfall), `actionlint`, Geheimnis-Scan über die gesamte Historie: siehe TESTING.md.
+

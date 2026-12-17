@@ -33,6 +33,23 @@ Debug-APK `app/build/outputs/apk/debug/app-debug.apk`: 51,5 MB, `org.aetherlinux
 nur `arm64-v8a`, minSdk 29, targetSdk 36, `extractNativeLibs=true`, mit dem Android-Debug-Schlüssel
 signiert (`apksigner verify` erfolgreich). Installiert wurde sie nirgends.
 
+Nach den Build-Änderungen für die Veröffentlichung (ADR-042) erneut vollständig gebaut
+(`clean assembleDebug assembleRelease test lint assembleDebugAndroidTest --offline`, 3 min 48 s):
+398 Tests, 9 übersprungen, 0 Fehler; Lint unverändert 27 Hinweise. Host-PRoot aus
+`runtime/prootnative` mit CMake/GCC gebaut und gestartet (`uname -m` → `x86_64`, wie in der CI).
+
+### Veröffentlichung: Reproduzierbarkeit, Workflows, Geheimnisse
+
+| Prüfung | Ergebnis |
+|---|---|
+| Reproduzierbarkeit | Commit `307f359` zweimal gebaut: im Arbeitsverzeichnis (mit Gradle-Build-Cache) und als frischer `git clone` in einem anderen Pfad mit anderem SDK-Pfad (Symlink), ohne Build-Cache. Beide `app-release-unsigned.apk` **bytegleich**: SHA-256 `b35e3bf18eca91dbd8eea7399bac94b9bf3630a0a7f515d195b85766ec89027a`. Vorher unterschieden sich `libproot.so`, `libtermux.so` und `libaetherprobe.so` (absolute Pfade, Build-IDs) |
+| Signatur-Skript | `tools/release/sign-apk.sh` mit einem Wegwerf-Schlüssel (RSA 3072, 1 Tag gültig, nur im Scratch-Verzeichnis, danach gelöscht): `apksigner verify` erfolgreich; `compare-apks.sh` meldet signierte und unsignierte APK als inhaltsgleich |
+| ABI-Prüfung und Prüfsummen | `check-and-hash.sh` schreibt `SHA256SUMS` (`sha256sum -c` OK) und bricht bei einer APK mit zusätzlichem `lib/x86_64/` ab |
+| Release-Notizen | `awk`-Auszug aus `CHANGELOG.md` mit Beispieldatei geprüft; fehlender Versionsabschnitt ergibt leere Notizen → Workflow bricht ab |
+| Workflows | `actionlint` (aktuelle Version): keine Befunde für `android.yml` und `release.yml` |
+| Geheimnisse | Arbeitsbaum und alle Commits der Historie: keine Keystore-/Schlüsseldateien und keine Treffer für private Schlüssel, GitHub-/AWS-/Google-/Slack-Tokens oder Passwort-Zuweisungen (Suchmuster mit Positivprobe geprüft) |
+| Release-APK | `org.aetherlinux` 0.2.0-phase2, nur `arm64-v8a`, kein Abhängigkeitsblock, `version-control-info` mit Git-Commit, 5,7 MB |
+
 ### Host-E2E gegen echtes Arch Linux ARM
 
 | Bereich | Test | Ergebnis |
@@ -111,6 +128,9 @@ Tests, nicht der App). Nach der Korrektur bestanden 5/5.
 | App-Neustart während einer Installation auf dem Gerät | Fortsetzen ist auf der JVM getestet (`SetupPipelineTest`), nicht der Prozesstod durch Android |
 | SAF-Anbieter (Downloads, USB, Cloud) für Export/Import | nur auf dem Gerät |
 | Leistung (CPU, RAM, Akku, Startzeiten, Latenzen) | nur auf dem Gerät; Zeiten unter qemu-user sind nicht aussagekräftig |
+| GitHub-Actions-Läufe (`android.yml`, `release.yml`) | laufen erst auf GitHub; lokal nur `actionlint` und die Skripte einzeln. Der Release-Workflow wurde nie ausgelöst (kein Tag) |
+| Reproduzierbarkeit auf dem GitHub-Runner | nur lokal geprüft (gleiche Werkzeugversionen); ob der Runner bytegleich baut, zeigt erst ein Vergleich mit einem CI-Artefakt |
+| Gradle-Prüfsumme gegen gradle.org | Host gesperrt; Wert aus dem GitHub-Spiegel (O-17) |
 
 ## Bekannte Einschränkungen
 
