@@ -9,8 +9,10 @@ android {
     defaultConfig {
         // Platzhalter bis zur Festlegung (OPEN-ISSUES O-09).
         applicationId = "org.aetherlinux"
-        versionCode = 2
-        versionName = "0.2.0-phase2"
+        // versionCode steigt nur: Frühere Test-APKs hatten 2 (0.2.0-phase2); Android
+        // installiert ein Update nur mit höherem versionCode.
+        versionCode = 3
+        versionName = "0.1.0-alpha.1"
     }
 
     buildTypes {

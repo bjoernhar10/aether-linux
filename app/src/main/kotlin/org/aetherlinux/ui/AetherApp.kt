@@ -71,6 +71,8 @@ import org.aetherlinux.ui.navigation.SideNavigation
 import org.aetherlinux.ui.navigation.SidebarStatus
 import org.aetherlinux.ui.navigation.navLayoutFor
 import org.aetherlinux.ui.components.Tone
+import org.aetherlinux.ui.diagnostics.DiagnosticsContent
+import org.aetherlinux.ui.diagnostics.DiagnosticsViewModel
 import org.aetherlinux.ui.runtime.RuntimePrototypeScreen
 import org.aetherlinux.ui.runtime.RuntimePrototypeViewModel
 import org.aetherlinux.ui.settings.AboutContent
@@ -145,6 +147,7 @@ fun AetherApp(container: AppContainer) {
     }
     val compat: CompatibilityViewModel = viewModel { CompatibilityViewModel(container.compatibilityChecker) }
     val runtime: RuntimePrototypeViewModel = viewModel { RuntimePrototypeViewModel(container.probeExecutor) }
+    val diagnostics: DiagnosticsViewModel = viewModel { DiagnosticsViewModel({ container.diagnostics.collect() }, container.crashLog) }
     val dashboardState by dashboard.state.collectAsStateWithLifecycle()
 
     fun showTerminal(sessionId: Int) {
@@ -284,6 +287,7 @@ fun AetherApp(container: AppContainer) {
                     SettingsSection.INPUT -> InputHelpContent(m)
                     SettingsSection.COMPATIBILITY -> CompatibilityScreen(compat, m)
                     SettingsSection.RUNTIME -> RuntimePrototypeScreen(runtime, m)
+                    SettingsSection.DIAGNOSTICS -> SettingsPage(m) { DiagnosticsContent(diagnostics) }
                     SettingsSection.ABOUT -> AboutContent(BuildConfig.VERSION_NAME, m)
                 }
             }

@@ -20,9 +20,6 @@ object AurSupport {
     private val PACKAGE_NAME = Regex("[a-z0-9@_+][a-z0-9@._+-]{0,99}")
     private val USER_NAME = Regex("[a-z_][a-z0-9_-]{0,31}")
 
-    /** Voraussetzungen, die als root installiert sein müssen. */
-    val REQUIRED_PACKAGES = listOf("base-devel", "git")
-
     fun isValidPackageName(name: String): Boolean = PACKAGE_NAME.matches(name)
 
     fun buildPlan(packageName: String, user: String): List<Step> {

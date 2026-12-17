@@ -38,6 +38,19 @@ Nach den Build-Änderungen für die Veröffentlichung (ADR-042) erneut vollstän
 398 Tests, 9 übersprungen, 0 Fehler; Lint unverändert 27 Hinweise. Host-PRoot aus
 `runtime/prootnative` mit CMake/GCC gebaut und gestartet (`uname -m` → `x86_64`, wie in der CI).
 
+### Alpha 0.1.0-alpha.1 (Abschluss-Audit)
+
+Nach Entfernen ungenutzten Codes und dem neuen Diagnosebericht erneut vollständig gebaut
+(`clean assembleDebug assembleRelease test lint assembleDebugAndroidTest --offline`, 3 min 24 s):
+**404 Tests**, 9 übersprungen, 0 Fehler (neu: `DiagnosticsTest`, 6 Fälle: Schwärzung, Kürzung,
+Absturzberichte, Begrenzung von `errors.log`, Verkettung mit dem vorherigen Absturz-Handler);
+Lint unverändert 27 Hinweise. Alle fünf Host-E2E-Suiten mit einem aus dem aktuellen Stand gebauten
+Host-PRoot (mit den neuen Compiler-Optionen aus ADR-042) erneut ausgeführt – Ergebnis in
+[TESTLOG T-45](docs/TESTLOG.md). Debug-APK geprüft: siehe
+[Release-Dokument](docs/releases/0.1.0-alpha.1.md). Der Diagnosebericht selbst (Sammeln auf dem
+Gerät, `logcat`, Speichern über SAF) ist **nicht** ausgeführt worden – nur seine reinen Funktionen
+sind getestet.
+
 ### Veröffentlichung: Reproduzierbarkeit, Workflows, Geheimnisse
 
 | Prüfung | Ergebnis |
@@ -130,6 +143,7 @@ Tests, nicht der App). Nach der Korrektur bestanden 5/5.
 | App-Neustart während einer Installation auf dem Gerät | Fortsetzen ist auf der JVM getestet (`SetupPipelineTest`), nicht der Prozesstod durch Android |
 | SAF-Anbieter (Downloads, USB, Cloud) für Export/Import | nur auf dem Gerät |
 | Leistung (CPU, RAM, Akku, Startzeiten, Latenzen) | nur auf dem Gerät; Zeiten unter qemu-user sind nicht aussagekräftig |
+| Diagnosebericht auf dem Gerät (Sammeln, `logcat`, Export über SAF), Absturzbericht nach echtem Absturz | nur auf dem Gerät; Hardware-Testplan A7 und H10 |
 | Release-Workflow (`release.yml`) | nie ausgelöst (kein Tag); lokal nur `actionlint` und die Skripte einzeln. Signatur mit echtem Schlüssel aus GitHub Secrets ungetestet |
 
 ## Bekannte Einschränkungen
@@ -144,6 +158,9 @@ Tests, nicht der App). Nach der Korrektur bestanden 5/5.
 - Weitere offene Punkte: [docs/OPEN-ISSUES.md](docs/OPEN-ISSUES.md).
 
 ## Notwendige Tests auf echter Hardware (Amazon Alexa Tablet 12 Pro)
+
+Ausführlicher, ohne ADB durchführbarer Ablauf: [docs/HARDWARE-TESTPLAN.md](docs/HARDWARE-TESTPLAN.md).
+Die folgende Liste beschreibt die Gates mit ADB/Instrumentierung für Entwickler.
 
 In dieser Reihenfolge; jeder Punkt ist ein Gate aus der [ROADMAP](ROADMAP.md):
 

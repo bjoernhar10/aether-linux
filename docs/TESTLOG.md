@@ -719,3 +719,22 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
 - `sign-apk.sh` mit Wegwerf-Schlüssel, `compare-apks.sh`, `check-and-hash.sh` (inkl.
   Negativfall), `actionlint`, Geheimnis-Scan über die gesamte Historie: siehe TESTING.md.
 
+
+### T-45 Abschluss-Audit 0.1.0-alpha.1 – Host, nicht Zielgerät
+
+- Vollbuild `clean assembleDebug assembleRelease test lint assembleDebugAndroidTest --offline`:
+  404 Tests, 9 übersprungen, 0 Fehler; Lint 27 bekannte Hinweise. Neu `DiagnosticsTest` (6/6).
+- Host-PRoot aus dem aktuellen `runtime/prootnative` (mit `-ffile-prefix-map` für den
+  CMake-Build-Ordner) gebaut; damit alle Host-E2E-Suiten gegen echtes Arch Linux ARM unter
+  qemu-user erneut ausgeführt:
+  - `ArchEndToEndTest` (vorhandene Instanz): bestanden.
+  - `SetupPipelineEndToEndTest` (Profil Desktop): bestanden (19 s).
+  - `GuestPtyEndToEndTest`: 4/4.
+  - `DesktopEndToEndTest`: 5/5 (74 s).
+  - `InstanceBackupEndToEndTest`: bestanden – 4 Prozesse (3 Gast) gefunden und in 29 ms beendet,
+    0 übrig; 193 349 Einträge, 5 129 MiB → 2 321 MiB Archiv in 100 s; Vergleich Original ↔
+    Wiederherstellung: 0 Abweichungen.
+- Debug-APK `aether-linux-0.1.0-alpha.1-arm64-v8a-debug.apk`: versionCode 3, nur `arm64-v8a`,
+  `extractNativeLibs=true`, Debug-Signatur (v2) gültig, SHA-256 im Release-Dokument. Nicht
+  installiert (kein Gerät).
+- Nicht ausgeführt: Diagnosebericht auf einem Gerät (Sammeln, `logcat`, SAF-Export).

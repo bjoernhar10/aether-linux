@@ -16,13 +16,11 @@ import org.aetherlinux.linux.InstanceManager
 import org.aetherlinux.linux.InstanceOperation
 import org.aetherlinux.instance.InstanceRepository
 import org.aetherlinux.runtime.api.LinuxRuntime
-import org.aetherlinux.runtime.api.RuntimeAvailability
 import org.aetherlinux.runtime.process.ProcessSupervisor
 
 data class HomeUiState(
     val instances: List<Instance> = emptyList(),
     val runtimeId: String = "",
-    val runtimeAvailability: RuntimeAvailability? = null,
     val trackedProcesses: Int = 0,
     val loadError: String? = null,
     val activity: Map<String, InstanceActivity> = emptyMap(),
@@ -35,16 +33,14 @@ class HomeViewModel(
     supervisor: ProcessSupervisor,
     private val manager: InstanceManager? = null,
 ) : ViewModel() {
-    private val availability = MutableStateFlow<RuntimeAvailability?>(null)
     private val loadError = MutableStateFlow<String?>(null)
 
     val state: StateFlow<HomeUiState> = combine(
         instances.instances,
-        availability,
         supervisor.processes,
         loadError,
-    ) { list, avail, procs, error ->
-        HomeUiState(list, runtime.id, avail, procs.size, error)
+    ) { list, procs, error ->
+        HomeUiState(list, runtime.id, procs.size, error)
     }.let { base ->
         if (manager == null) base else combine(base, manager.activity, manager.operations) { s, act, ops ->
             s.copy(activity = act, importOperation = ops[InstanceManager.IMPORT_KEY])
@@ -54,7 +50,6 @@ class HomeViewModel(
     init {
         viewModelScope.launch {
             runCatching { instances.load() }.onFailure { loadError.value = it.message ?: it.toString() }
-            availability.value = runtime.availability()
         }
     }
 

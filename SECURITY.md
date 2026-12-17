@@ -170,6 +170,16 @@ ein entsperrtes Gerät, Root-Apps oder per ADB angeschlossene Rechner.
 - Gast-Ausgaben (Installation, Desktop) werden nur in der App angezeigt und lokal gespeichert
   (Einrichtungsprotokoll, auf 200 Zeilen gekürzt), nie übertragen.
 
+### Diagnosebericht (0.1.0-alpha.1)
+- Absturzberichte (höchstens 5) und Fehler aus Hintergrundaufgaben (`errors.log`, höchstens
+  64 KB) werden nur lokal im App-Speicher (`files/diagnostics`) abgelegt.
+- Der Bericht entsteht nur auf Nutzeraktion und wird über den Android-Dateidialog gespeichert,
+  nie gesendet. Enthalten: App-/Geräte-/Android-Daten, Kompatibilitätsprüfung, Installations- und
+  Desktop-Protokolle, Absturzberichte, eigenes `logcat` (Android zeigt Apps nur ihre eigenen
+  Einträge). Nicht enthalten: Instanz-Konfiguration (Umgebungsvariablen, Autostart-Skript),
+  Gast-Dateien, Seriennummern, Konten. Werte hinter `password=`, `token:` u. Ä. werden geschwärzt
+  (`DiagnosticsReport.redact`). Linux-Benutzernamen und Instanznamen sind enthalten.
+
 ### Telemetrie und Cloud
 - Keine Analyse-, Crash-Reporting- oder Werbe-SDKs (ADR-007); siehe
   [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) für die vollständige Liste.

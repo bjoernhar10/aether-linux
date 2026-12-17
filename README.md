@@ -25,6 +25,10 @@ The project documentation in `docs/`, `ARCHITECTURE.md`, `ROADMAP.md`, `SECURITY
 
 ## Download
 
+**Current version: 0.1.0-alpha.1** (first alpha, not published; see the
+[release document](docs/releases/0.1.0-alpha.1.md) for known issues and what is still
+unconfirmed, and the [hardware test plan](docs/HARDWARE-TESTPLAN.md), which needs no ADB).
+
 No release has been published yet. Releases will appear on the GitHub Releases page with a signed
 APK for `arm64-v8a` and a `SHA256SUMS` file. Check the APK before installing:
 
@@ -210,6 +214,9 @@ The app does not pretend otherwise; `PackageCompatibility` lists the limits per 
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | Installing the APK, Arch Linux ARM setup, terminal, KDE applications desktop, backups, limitations, troubleshooting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, build, reproducible builds, release process and signing |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |
+| [docs/releases/0.1.0-alpha.1.md](docs/releases/0.1.0-alpha.1.md) | Alpha release notes, installation, checksum, confirmed and unconfirmed features, known issues (German) |
+| [docs/HARDWARE-TESTPLAN.md](docs/HARDWARE-TESTPLAN.md) | Test plan for the tablet without ADB (German) |
+| [docs/AUDIT-ALPHA.md](docs/AUDIT-ALPHA.md) | Final technical audit per area (German) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, process model, graphics/input path, directory layout |
 | [TESTING.md](TESTING.md) | What was tested where, bugs found, tests that need the real tablet (German) |
 | [ROADMAP.md](ROADMAP.md) | Phases with acceptance criteria ("gates") |

@@ -34,11 +34,6 @@ object GuestUsers {
         return "id -u $name >/dev/null 2>&1 || useradd --create-home --groups wheel --shell /bin/bash $name; id $name"
     }
 
-    fun deleteUserScript(name: String): String {
-        require(isValidName(name)) { "invalid user name: $name" }
-        return "userdel --remove $name"
-    }
-
     /** Login-Shells, die die App als Standard-Shell anbietet. */
     enum class LoginShell(val path: String, val packageName: String, val title: String) {
         BASH("/bin/bash", "bash", "Bash"),

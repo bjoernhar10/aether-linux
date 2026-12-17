@@ -39,3 +39,6 @@ signing.properties
 signing/
 .env
 .env.*
+
+# Lokal erzeugte APKs und Prüfsummen
+dist/

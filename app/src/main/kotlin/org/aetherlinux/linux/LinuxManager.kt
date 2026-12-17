@@ -149,10 +149,6 @@ class LinuxManager(
         return instance
     }
 
-    /** Früherer Einstieg (Minimalprofil); neue Installationen laufen über den Assistenten. */
-    suspend fun createAndInstall(name: String, userName: String?, distribution: Distribution = Distributions.ARCH_LINUX_ARM): Instance =
-        startSetup(name, InstallProfile.MINIMAL, userName, distribution)
-
     fun isBusy(id: String) = jobs[id]?.isActive == true || isLocked(id)
 
     /** Setzt eine fehlgeschlagene, abgebrochene oder unterbrochene Installation fort. */

@@ -60,6 +60,7 @@ enum class SettingsSection(val title: String, val summary: String, val icon: Ima
     INPUT("Tastatur und Bedienung", "Tastenkürzel, Maus, Trackpad", AetherIcons.Keyboard),
     COMPATIBILITY("Kompatibilität", "Gerät und Android-Version prüfen", AetherIcons.Shield),
     RUNTIME("Runtime-Diagnose", "PRoot-Prüfungen ausführen", AetherIcons.Runtime),
+    DIAGNOSTICS("Diagnosebericht", "Fehlerprotokolle und Gerätedaten exportieren", AetherIcons.Download),
     ABOUT("Über Aether Linux", "Version, Lizenz, Berechtigungen", AetherIcons.Info),
 }
 

@@ -11,6 +11,6 @@ class AetherApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = DefaultAppContainer(this)
+        container = DefaultAppContainer(this).also { it.crashLog.installAsDefaultHandler() }
     }
 }

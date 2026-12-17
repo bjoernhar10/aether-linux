@@ -10,6 +10,8 @@ import org.aetherlinux.core.DefaultDispatcherProvider
 import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.core.DispatcherProvider
 import org.aetherlinux.desktop.DesktopManager
+import org.aetherlinux.diagnostics.CrashLog
+import org.aetherlinux.diagnostics.DiagnosticsCollector
 import org.aetherlinux.desktop.DesktopSettingsStore
 import org.aetherlinux.instance.FileInstanceRepository
 import org.aetherlinux.instance.InstanceRepository
@@ -60,18 +62,24 @@ interface AppContainer {
     val instanceManager: InstanceManager
     val uiPreferences: UiPreferences
     val hostStats: HostStats
+    val crashLog: CrashLog
+    val diagnostics: DiagnosticsCollector
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
     private val appContext = context.applicationContext
 
     override val dispatchers: DispatcherProvider = DefaultDispatcherProvider
+    override val paths: AppPaths = AppPaths.from(appContext)
+    override val crashLog = CrashLog(java.io.File(paths.filesDir, "diagnostics"))
     // Letztes Netz: Fehler einer Hintergrundaufgabe protokollieren statt die App zu beenden.
     override val applicationScope = CoroutineScope(
         SupervisorJob() + dispatchers.default +
-            CoroutineExceptionHandler { _, e -> android.util.Log.e("Aether", "Unbehandelter Fehler im Hintergrund", e) },
+            CoroutineExceptionHandler { _, e ->
+                android.util.Log.e("Aether", "Unbehandelter Fehler im Hintergrund", e)
+                runCatching { crashLog.recordError("Hintergrundaufgabe", e) }
+            },
     )
-    override val paths: AppPaths = AppPaths.from(appContext)
     override val storageInfo: StorageInfo = StatFsStorageInfo()
     override val processSupervisor = ProcessSupervisor()
     override val processRunner: ProcessRunner = JvmProcessRunner(dispatchers, processSupervisor)
@@ -146,6 +154,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val uiPreferences: UiPreferences by lazy { SharedUiPreferences(appContext) }
+
+    override val diagnostics: DiagnosticsCollector by lazy {
+        DiagnosticsCollector(appContext, paths, storageInfo, instanceRepository, linuxManager, compatibilityChecker, crashLog)
+    }
 
     override val hostStats: HostStats by lazy { AndroidHostStats(appContext, storageInfo, paths.filesDir) }
 

@@ -197,5 +197,12 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 | Keyboard shortcut does not reach the program | Some combinations (e.g. Meta/Alt+Tab) are taken by Android or the device UI before the app sees them |
 
 The self-test (Linux-Instanzen → instance → "Selbsttest") checks the most important functions and
-its result can be shared as text for a bug report. Aether Linux collects no data on its own;
+its result can be shared as text for a bug report.
+
+For bug reports, export a **diagnostics report**: "Einstellungen" → "Diagnosebericht" →
+"Diagnosebericht exportieren …". It saves a text file (via the Android file picker) with the app
+and Android version, the compatibility check, setup and desktop logs, crash reports and the app's
+own Android log. Instance configuration (environment variables, autostart script) is not included,
+and values after `password=` or `token:` are redacted. Read it before sharing. No ADB is needed;
+if the app crashed, open it again and export the report – the crash is stored. Aether Linux collects no data on its own;
 nothing is sent anywhere unless you share it yourself.

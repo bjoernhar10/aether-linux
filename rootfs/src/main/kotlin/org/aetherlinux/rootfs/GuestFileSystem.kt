@@ -52,7 +52,6 @@ class GuestFileSystem(rootDirectory: File) {
         /** Typ des aufgelösten Ziels (null: hängender Link oder Schleife). */
         val targetType: Type? = null,
     ) {
-        val isHidden: Boolean get() = name.startsWith(".")
         /** Öffnet sich als Verzeichnis (auch über einen Symlink). */
         val isDirectoryLike: Boolean get() = type == Type.DIRECTORY || targetType == Type.DIRECTORY
         val permissions: String get() = permissionString(type, mode)

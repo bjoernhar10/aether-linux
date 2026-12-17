@@ -136,8 +136,6 @@ class SessionManager(
         _sessions.value.forEach { it.terminate() }
     }
 
-    fun runningCount(): Int = _sessions.value.count { it.isRunning }
-
     fun clipboardText(): String? {
         val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
         if (clip.itemCount == 0) return null
