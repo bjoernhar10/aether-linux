@@ -32,10 +32,12 @@ import org.aetherlinux.rootfs.InstalledSystem
 import org.aetherlinux.rootfs.SupportLevel
 import org.aetherlinux.runtime.api.LinuxRuntime
 import org.aetherlinux.runtime.api.RuntimeAvailability
+import org.aetherlinux.runtime.process.InstanceProcesses
 import org.aetherlinux.runtime.process.ProcessSupervisor
 import org.aetherlinux.session.SessionManager
 import org.aetherlinux.storage.StorageStats
 import org.aetherlinux.ui.DeviceInfo
+import org.aetherlinux.ui.BatteryLevel
 import org.aetherlinux.ui.DeviceMemory
 import org.aetherlinux.ui.HostStats
 import org.aetherlinux.ui.UiPreferences
@@ -103,6 +105,9 @@ data class DashboardUiState(
     val runtime: RuntimeSummary? = null,
     val memory: MemorySummary? = null,
     val storage: StorageStats? = null,
+    /** CPU-Last der Gastprozesse der aktiven Instanz in Prozent eines Kerns; null = (noch) nicht messbar. */
+    val cpuPercent: Int? = null,
+    val battery: BatteryLevel? = null,
     val device: DeviceInfo? = null,
     val sessions: List<SessionSummary> = emptyList(),
     val desktop: DesktopSummary = DesktopSummary(DesktopState.Stopped, null, null),
@@ -149,10 +154,21 @@ class DashboardViewModel(
     private val availability = MutableStateFlow<RuntimeAvailability?>(null)
     private val system = MutableStateFlow<Pair<String, Result<SystemSummary>>?>(null)
 
-    /** Gerätespeicher und Datenträger, alle 5 s. */
-    private val hostSamples: Flow<Pair<DeviceMemory, StorageStats?>> = flow {
+    private data class HostSample(val memory: DeviceMemory, val storage: StorageStats?, val battery: BatteryLevel?, val cpuPercent: Int?)
+
+    /** Gerätespeicher, Datenträger, Akku und CPU-Zeit der aktiven Instanz, alle 5 s. */
+    private val hostSamples: Flow<HostSample> = flow {
+        var prev: Triple<String, Long, Long>? = null // Instanz, CPU-Ticks, Zeitpunkt
         while (true) {
-            emit(host.memory() to runCatching { host.storage() }.getOrNull())
+            val activity = manager.activity.value
+            val active = resolveActiveInstance(repository.instances.value, activity, preferences.activeInstanceId.value)
+            val now = System.currentTimeMillis()
+            val ticks = active?.let { a -> activity[a.id]?.processes?.sumOf { it.cpuTicks } }
+            val cpu = if (active != null && ticks != null && prev?.first == active.id && activity[active.id]?.processes?.isNotEmpty() == true) {
+                InstanceProcesses.cpuPercent(prev.second, prev.third, ticks, now, host.clockTicksPerSecond)
+            } else null
+            prev = if (active != null && ticks != null) Triple(active.id, ticks, now) else null
+            emit(HostSample(host.memory(), runCatching { host.storage() }.getOrNull(), host.battery(), cpu))
             delay(SAMPLE_MILLIS)
         }
     }.flowOn(Dispatchers.IO)
@@ -179,7 +195,7 @@ class DashboardViewModel(
         hostSamples,
         combine(sessionSummaries, desktop.state, desktop.active) { s, d, a -> s to DesktopSummary(d, a?.instanceId, a?.user?.name) },
         system,
-    ) { (instances, active, activity), (avail, tracked), (memory, storage), (sessionList, desktopSummary), sys ->
+    ) { (instances, active, activity), (avail, tracked), sample, (sessionList, desktopSummary), sys ->
         val sysForActive = sys?.takeIf { it.first == active?.id }?.second
         DashboardUiState(
             loaded = true,
@@ -194,8 +210,10 @@ class DashboardViewModel(
                 trackedProcesses = tracked,
                 processLimit = ProcessSupervisor.ANDROID_PHANTOM_PROCESS_LIMIT,
             ),
-            memory = MemorySummary(memory, activity?.memoryBytes ?: 0, activity?.processCount ?: 0),
-            storage = storage,
+            memory = MemorySummary(sample.memory, activity?.memoryBytes ?: 0, activity?.processCount ?: 0),
+            storage = sample.storage,
+            cpuPercent = sample.cpuPercent,
+            battery = sample.battery,
             device = host.device(),
             sessions = sessionList,
             desktop = desktopSummary,

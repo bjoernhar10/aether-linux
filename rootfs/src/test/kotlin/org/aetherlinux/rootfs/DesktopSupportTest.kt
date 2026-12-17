@@ -40,7 +40,7 @@ class DesktopSupportTest {
         val s = DesktopSupport.GUEST_SCRIPT
         listOf(
             "-rfbport -1", "-rfbunixmode 0600", "-SecurityTypes VncAuth", "-nolisten tcp", "-nolisten local",
-            "-PasswordFile", "-auth \"\$XAUTHORITY\"", "umask 077",
+            "-PasswordFile", "-auth \"\$XAUTHORITY\"", "umask 077", "-FrameRate=\"\$FPS\"",
         ).forEach { assertTrue("fehlt: $it", it in s) }
         assertFalse("keine Konfiguration per source", Regex("(^|\\s)(source|\\.)\\s+\"?\\\$D/session.conf").containsMatchIn(s))
     }
@@ -59,7 +59,10 @@ class DesktopSupportTest {
         assumeTrue(hasBash())
         val dir = tmp.newFolder("display")
         val marker = File(tmp.root, "pwned")
-        File(dir, "session.conf").writeText("WIDTH=\$(touch ${marker.path})\nKEYMAP=de;touch ${marker.path}\nDPI=`touch ${marker.path}`\n")
+        File(dir, "session.conf").writeText(
+            "WIDTH=\$(touch ${marker.path})\nKEYMAP=de;touch ${marker.path}\nDPI=`touch ${marker.path}`\n" +
+                "FPS=\$(touch ${marker.path})\nANIMATIONS=1;touch ${marker.path}\n",
+        )
         File(dir, "vnc.passwd").writeBytes(ByteArray(8))
         // Ohne Xvnc endet „session“ nach dem Einlesen der Konfiguration mit Code 3.
         val (code, out) = bash("session", env = mapOf("AETHER_DISPLAY_DIR" to dir.path, "PATH" to "/usr/bin:/bin", "HOME" to tmp.root.path))

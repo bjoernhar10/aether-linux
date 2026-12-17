@@ -660,3 +660,50 @@ erreichbar. Nur die Desktop-Sitzung lief mit `--loopback-bind`.
   Prozess, und Landlock ist auf dem Zielkernel nicht nachgewiesen. Eine Scheinsicherheit soll
   nicht entstehen.
 - Verschlüsselung oder Signatur von Sicherungen: bräuchte Schlüsselverwaltung. Offen als O-55.
+
+## ADR-041 – Leistungsprofile und Ressourcenübersicht nur aus Messwerten
+**Status:** angenommen (Leistungsüberprüfung Dezember 2026)
+
+**Kontext:** Die Leistung sollte für Tablets mit begrenzten Ressourcen optimiert werden. Die
+Untersuchung ergab, dass die großen Hebel schon im Code lagen oder Grenzen der Plattform sind:
+
+| Bereich | Befund |
+|---|---|
+| Ausführung | Nativ ARM64 aus `nativeLibraryDir` (W^X), keine CPU-Emulation in der App; qemu-user nur in Host-Tests |
+| Prozesse | `InstanceProcesses` findet Tracer, Nachfahren und verwaiste Daemons über `/proc` und beendet sie gestuft (SIGTERM, Wartezeit, SIGKILL, Schutz vor PID-Wiederverwendung); PRoot läuft mit `--kill-on-exit` |
+| Hintergrund | Foreground Service (`specialUse`) nur, solange ein Terminal oder der Desktop läuft (`ForegroundRequests`); im Leerlauf keine eigenen Dienste, die Übersicht misst nur, solange sie sichtbar ist |
+| Desktop | Größter Verbraucher ist das Software-Rendering (llvmpipe): Kosten wachsen mit Fläche, Bildrate und Animationen. „Desktop stoppen“ beendet Xvnc, Openbox, tint2, kded6 und alle KDE-Programme der Sitzung |
+| VNC | Unix-Socket, Raw-Kodierung (am wenigsten CPU, Bandbreite ist lokal kein Engpass), inkrementelle Updates, Zeiger lokal gezeichnet |
+| Terminal | Termux-Engine, Neuzeichnen nur bei Änderungen, Scrollback begrenzt (100–50 000 Zeilen) |
+| Zwischenablage | Nur bei Änderung, Extended Clipboard überträgt Inhalte erst auf Anfrage |
+| Dateisystem | PRoot übersetzt jeden Pfad-Systemaufruf im Tracer; das ist der Grundpreis ohne root und nicht abschaltbar |
+
+**Entscheidung:**
+- **Drei Leistungsprofile** (`PerformanceProfile`): *Akku sparen*, *Ausgewogen* (Standard) und
+  *Leistung*. Sie setzen Desktop-Auflösungsgrenze (1280×800 / 1920×1200 / Bildschirm),
+  VNC-Bildrate (15 / 30 / 60 fps), KDE-Animationen (aus / aus / an) und Terminal-Scrollback
+  (1 000 / 5 000 / 20 000 Zeilen). Gespeichert wird kein Profilname: Ein Profil gilt als aktiv,
+  wenn alle seine Werte eingestellt sind, sonst „individuell angepasst“. Die Standardwerte
+  entsprechen *Ausgewogen*.
+- **Bildrate serverseitig** über Xvnc `-FrameRate` (neuer `session.conf`-Schlüssel `FPS`,
+  5–60, im Skript geprüft). So sucht der Server seltener nach Änderungen, statt dass nur der
+  Client Bilder verwirft.
+- **KDE ohne Funktionsverlust schlanker:** Nur `AnimationDurationFactor` in `kdeglobals` folgt
+  dem Profil (`ANIMATIONS`, über `kwriteconfig6`). Dateiindizierung (Baloo) bleibt aus. Plasma-
+  Shell und KWin laufen ohnehin nicht (ADR-032).
+- **Ressourcenübersicht nur aus Messwerten:** RAM des Geräts (`ActivityManager.MemoryInfo`),
+  Speicher der Gastprozesse (PSS, sonst RSS), Datenträger, CPU-Last der Gastprozesse der aktiven
+  Instanz (Differenz von `utime+stime` aus `/proc/<pid>/stat`, in Prozent eines Kerns) und
+  Akkustand (`BatteryManager`). Nicht angezeigt wird, was Android Apps nicht zuverlässig
+  liefert: die Gesamt-CPU-Last des Geräts (`/proc/stat` ist seit Android 8 gesperrt) und der
+  Akkuverbrauch je App. Beides erscheint auch nicht als Schätzung.
+
+**Verworfen:**
+- Verlustbehaftete VNC-Kodierungen (Tight/JPEG) als „Qualitätsstufe“: Über den lokalen Socket
+  kostet das Kodieren und Dekodieren mehr CPU, als die kleinere Datenmenge spart. Die
+  VNC-Qualität wird über Auflösung und Bildrate eingestellt.
+- `QT_QUICK_BACKEND=software`: spart GL-Aufwand, aber Kirigami-Effekte (ShaderEffect) fehlen
+  dann. Das wäre ein Funktionsverlust.
+- Clientseitige Drosselung zusätzlich zu `-FrameRate`: doppelt, ohne zusätzlichen Nutzen.
+- Leistungsangaben in Prozent oder Akkulaufzeit pro Profil: wurden nicht auf dem Zielgerät
+  gemessen (O-57).

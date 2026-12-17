@@ -43,6 +43,7 @@ import org.aetherlinux.linux.InstanceManager.Companion.formatBytes
 import org.aetherlinux.linux.InstanceStatus
 import org.aetherlinux.storage.StorageStats
 import org.aetherlinux.ui.DeviceInfo
+import org.aetherlinux.ui.BatteryLevel
 import org.aetherlinux.ui.DeviceMemory
 import org.aetherlinux.ui.components.EmptyState
 import org.aetherlinux.ui.components.IconBadge
@@ -428,6 +429,9 @@ private fun RuntimePanel(state: DashboardUiState, modifier: Modifier) {
             rt.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             KeyValue("Prozesse", "${rt.trackedProcesses} von Aether · Android-Limit ${rt.processLimit}", mono = false)
         }
+        // Nur Messwerte: Gesamt-CPU des Geräts (/proc/stat) und Akkuverbrauch je App sperrt Android für Apps.
+        KeyValue("CPU (Gast)", state.cpuPercent?.let { "$it % eines Kerns" } ?: "nicht gemessen", mono = false)
+        KeyValue("Akku", state.battery?.let { "${it.percent} %" + if (it.charging) " · lädt" else "" } ?: "nicht verfügbar", mono = false)
         state.device?.let { d ->
             KeyValue("Android", "${d.android} (API ${d.sdk})")
             KeyValue("Kernel", d.kernel, mono = true)
@@ -450,6 +454,8 @@ internal val PreviewDashboardState = DashboardUiState(
     runtime = RuntimeSummary("proot", available = true, reason = null, trackedProcesses = 7, processLimit = 32),
     memory = MemorySummary(DeviceMemory(8L shl 30, 5L shl 30, low = false), 412L shl 20, 9),
     storage = StorageStats(availableBytes = 71L shl 30, totalBytes = 116L shl 30),
+    cpuPercent = 12,
+    battery = BatteryLevel(64, charging = false),
     device = DeviceInfo("Amazon Tablet", "16", 36, "arm64-v8a", "6.6.30-android15"),
     sessions = listOf(
         SessionSummary(1, "aether", "arch-1", "aether", running = true),

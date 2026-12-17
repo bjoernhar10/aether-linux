@@ -655,3 +655,26 @@ nicht der App.
 | Abgleich der Abhängigkeiten mit einer Schwachstellendatenbank (OSV, OWASP Dependency-Check) | Die Datenbanken sind aus dieser Umgebung nicht erreichbar. Die Versionen sind vom 2026-12-16. Nachholen in CI mit Netzzugang |
 | Erreichbarkeit eines Gast-Servers aus dem LAN bzw. durch eine andere App | Kein zweites Gerät und keine zweite App. Geprüft wurde die tatsächliche Bindungsadresse im Kernel (`/proc/net/tcp`) |
 | UI-Test für das LAN-Kontrollkästchen im Konfigurationsdialog | Die Logik ist über `InstanceConfig` und `LinuxEnvironment` getestet; der Dialog wurde nur kompiliert |
+
+### T-42 Leistungsprofile (ADR-041) – Host, nicht Zielgerät
+
+Keine Leistungsmessung auf dem Tablet. Die folgenden Angaben stammen vom x86-Host mit qemu-user
+und belegen nur die **Funktion**. Zeiten unter Emulation sind kein Benchmark für ARM64-Geräte.
+
+- `DesktopEndToEndTest` (PRoot + qemu-user, echtes TigerVNC/KDE aus Arch Linux ARM): 5/5
+  bestanden. Xvnc startet mit `-FrameRate=30` (Standardprofil *Ausgewogen*) und nimmt die
+  Option an. Im Gast steht danach `AnimationDurationFactor=0` in `~/.config/kdeglobals` (per
+  `kwriteconfig6`). Nach dem Stoppen der Sitzung sind 0 Prozesse übrig.
+- Unit-Tests neu: `PerformanceProfileTest` (4: Standard = *Ausgewogen*, Profil anwenden ergibt
+  dieses Profil und ändert nur Profilwerte, Einzeländerung = individuell, Scrollback in den
+  Grenzen der Engine), `InstanceProcessesTest.cpuTicksAndPercent` (utime+stime aus
+  `/proc/<pid>/stat`, Prozentrechnung, ungültige Intervalle → kein Wert),
+  `DesktopSessionConfigTest` (`FPS`/`ANIMATIONS` in `session.conf`, Bildrate außerhalb 5–60
+  abgelehnt), `DesktopSupportTest` (`-FrameRate` gesetzt, eingeschleuste Befehle in `FPS` und
+  `ANIMATIONS` werden nicht ausgeführt).
+- `./gradlew assembleDebug assembleRelease test lint assembleDebugAndroidTest` → erfolgreich:
+  393 Tests, 8 übersprungen (E2E ohne `-Paether.e2e.dir`), 0 Fehler. Lint: dieselben 27
+  Hinweise wie in T-41.
+- **Nicht gemessen** (O-57): CPU-Last, RAM, Akkuverbrauch, Startzeit von Instanz und Desktop,
+  Terminal- und VNC-Latenz, Rendering- und Dateisystemleistung auf dem Gerät, jeweils pro
+  Profil.

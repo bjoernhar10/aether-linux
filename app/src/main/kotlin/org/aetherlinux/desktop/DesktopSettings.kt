@@ -29,9 +29,14 @@ data class DesktopSettings(
     val audio: Boolean = false,
     val touchMode: TouchMode = TouchMode.DIRECT,
     val keymap: String = "de",
+    /** Höchste Bildrate der VNC-Übertragung (Xvnc `-FrameRate`). */
+    val frameRate: Int = 30,
+    /** Animationen der KDE-Anwendungen (Software-Rendering: kostet CPU). */
+    val animations: Boolean = false,
 ) {
     companion object {
         val SCALE_CHOICES = listOf(null, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+        val FRAME_RATE_CHOICES = listOf(15, 30, 60)
     }
 }
 
@@ -51,6 +56,8 @@ class DesktopSettingsStore(context: Context) {
             .putBoolean("audio", next.audio)
             .putString("touchMode", next.touchMode.name)
             .putString("keymap", next.keymap)
+            .putInt("frameRate", next.frameRate)
+            .putBoolean("animations", next.animations)
             .apply()
     }
 
@@ -63,6 +70,9 @@ class DesktopSettingsStore(context: Context) {
             audio = prefs.getBoolean("audio", d.audio),
             touchMode = enumOr(prefs.getString("touchMode", null), d.touchMode),
             keymap = prefs.getString("keymap", null) ?: d.keymap,
+            frameRate = prefs.getInt("frameRate", d.frameRate)
+                .coerceIn(org.aetherlinux.engine.desktop.DesktopOptions.MIN_FRAME_RATE, org.aetherlinux.engine.desktop.DesktopOptions.MAX_FRAME_RATE),
+            animations = prefs.getBoolean("animations", d.animations),
         )
     }
 

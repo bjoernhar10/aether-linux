@@ -38,11 +38,14 @@ class InstanceProcesses(
         /** Proportionaler Speicher (PSS) in Byte, oder RSS, falls PSS nicht lesbar ist. */
         val memoryBytes: Long,
         val memoryIsPss: Boolean,
+        /** Verbrauchte CPU-Zeit (utime + stime, Felder 14/15 von `stat`) in Clock-Ticks. */
+        val cpuTicks: Long = 0,
     )
 
     data class Usage(val processes: List<GuestProcess>) {
         val count: Int get() = processes.count { !it.isTracer }
         val memoryBytes: Long get() = processes.sumOf { it.memoryBytes }
+        val cpuTicks: Long get() = processes.sumOf { it.cpuTicks }
         val isRunning: Boolean get() = processes.isNotEmpty()
     }
 
@@ -78,6 +81,7 @@ class InstanceProcesses(
                     isTracer = isTracer(r.cmdline),
                     memoryBytes = mem,
                     memoryIsPss = pss,
+                    cpuTicks = r.cpuTicks,
                 )
             },
         )
@@ -134,7 +138,7 @@ class InstanceProcesses(
     private fun isZombie(pid: Int): Boolean =
         runCatching { File(procRoot, "$pid/stat").readText().substringAfterLast(')').trim().startsWith("Z") }.getOrDefault(true)
 
-    private class Raw(val pid: Int, val parentPid: Int, val name: String, val startTime: Long, val cmdline: List<String>)
+    private class Raw(val pid: Int, val parentPid: Int, val name: String, val startTime: Long, val cmdline: List<String>, val cpuTicks: Long)
 
     private fun readEntry(dir: File): Raw? = runCatching {
         val stat = File(dir, "stat").readText()
@@ -142,10 +146,10 @@ class InstanceProcesses(
         val close = stat.lastIndexOf(')')
         val pid = stat.substring(0, open).trim().toInt()
         val fields = stat.substring(close + 1).trim().split(' ')
-        // fields[0] = state (Feld 3), fields[19] = starttime (Feld 22)
+        // fields[0] = state (Feld 3), fields[11]/[12] = utime/stime (14/15), fields[19] = starttime (Feld 22)
         val cmd = runCatching { File(dir, "cmdline").readBytes() }.getOrDefault(ByteArray(0))
             .toString(Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
-        Raw(pid, fields[1].toInt(), stat.substring(open + 1, close), fields[19].toLong(), cmd)
+        Raw(pid, fields[1].toInt(), stat.substring(open + 1, close), fields[19].toLong(), cmd, fields[11].toLong() + fields[12].toLong())
     }.getOrNull()
 
     private fun isTracer(cmdline: List<String>): Boolean =
@@ -197,6 +201,19 @@ class InstanceProcesses(
     companion object {
         const val SIGTERM = 15
         const val SIGKILL = 9
+
+        /**
+         * CPU-Last zwischen zwei Messungen in Prozent eines Kerns (kann auf
+         * Mehrkerngeräten über 100 liegen). Null, wenn nicht berechenbar.
+         * shortcut: Prozesse, die zwischen den Messungen enden, fehlen in der
+         * Summe (Wert eher zu niedrig); genügt für eine Übersicht.
+         */
+        fun cpuPercent(prevTicks: Long, prevMillis: Long, ticks: Long, millis: Long, ticksPerSecond: Long): Int? {
+            val dt = millis - prevMillis
+            if (dt <= 0 || ticksPerSecond <= 0 || ticks < prevTicks) return null
+            return ((ticks - prevTicks) * 100_000L / (ticksPerSecond * dt)).toInt()
+        }
+
         private const val POLL_MILLIS = 100L
         private const val MAX_COMMAND = 200
     }

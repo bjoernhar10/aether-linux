@@ -77,6 +77,7 @@ import org.aetherlinux.ui.settings.AboutContent
 import org.aetherlinux.ui.setup.SetupWizardScreen
 import org.aetherlinux.ui.setup.SetupWizardViewModel
 import org.aetherlinux.ui.settings.InputHelpContent
+import org.aetherlinux.ui.settings.PerformanceSettingsContent
 import org.aetherlinux.ui.settings.SettingsPage
 import org.aetherlinux.ui.settings.SettingsScreen
 import org.aetherlinux.ui.settings.SettingsSection
@@ -277,6 +278,9 @@ fun AetherApp(container: AppContainer) {
                 when (section) {
                     SettingsSection.TERMINAL -> SettingsPage(m) { TerminalSettingsContent(container.terminalSettings) }
                     SettingsSection.DESKTOP -> SettingsPage(m) { DesktopSettingsContent(container.desktopSettings) }
+                    SettingsSection.PERFORMANCE -> SettingsPage(m) {
+                        PerformanceSettingsContent(container.desktopSettings, container.terminalSettings)
+                    }
                     SettingsSection.INPUT -> InputHelpContent(m)
                     SettingsSection.COMPATIBILITY -> CompatibilityScreen(compat, m)
                     SettingsSection.RUNTIME -> RuntimePrototypeScreen(runtime, m)

@@ -120,7 +120,7 @@ fun DesktopScreen(
                         instance.id,
                         linux.defaultUser(instance),
                         modeFor(widthPx, heightPx),
-                        DesktopOptions(audio = s.audio, keymap = s.keymap),
+                        DesktopOptions(audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations),
                     )
                 },
             )
@@ -370,11 +370,18 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
                 FilterChip(selected = settings.resolution == r, onClick = { store.update { it.copy(resolution = r) } }, label = { Text(r.title) })
             }
         }
+        Text("Bildrate (höchstens)", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DesktopSettings.FRAME_RATE_CHOICES.forEach { fps ->
+                FilterChip(selected = settings.frameRate == fps, onClick = { store.update { it.copy(frameRate = fps) } }, label = { Text("$fps fps") })
+            }
+        }
+        SwitchRow("Animationen in KDE-Anwendungen", settings.animations) { v -> store.update { it.copy(animations = v) } }
         SwitchRow("Auflösung folgt dem Fenster", settings.dynamicResolution) { v -> store.update { it.copy(dynamicResolution = v) } }
         SwitchRow("Touch als Trackpad (relativer Zeiger)", settings.touchMode == TouchMode.TRACKPAD) { v ->
             store.update { it.copy(touchMode = if (v) TouchMode.TRACKPAD else TouchMode.DIRECT) }
         }
-        SwitchRow("Audio-Brücke (PipeWire, experimentell)", settings.audio) { v -> store.update { it.copy(audio = v) } }
+        SwitchRow("Audio-Brücke (PulseAudio, experimentell)", settings.audio) { v -> store.update { it.copy(audio = v) } }
         Text("Tastaturbelegung im Linux-Desktop", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("de" to "Deutsch (QWERTZ)", "us" to "US (QWERTY)").forEach { (k, title) ->
@@ -382,7 +389,7 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
             }
         }
         Text(
-            "Skalierung, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
+            "Skalierung, Bildrate, Animationen, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

@@ -8,7 +8,15 @@ class DesktopSessionConfigTest {
     @Test
     fun `session_conf enthält geprüfte Werte`() {
         val conf = DesktopSession.sessionConfig(DisplayMode(1600, 1000, 1.5f), DesktopOptions(audio = true, keymap = "de"))
-        assertEquals("WIDTH=1600\nHEIGHT=1000\nDPI=144\nAUDIO=1\nKEYMAP=de\n", conf)
+        assertEquals("WIDTH=1600\nHEIGHT=1000\nDPI=144\nAUDIO=1\nKEYMAP=de\nFPS=30\nANIMATIONS=0\n", conf)
+        val fast = DesktopSession.sessionConfig(DisplayMode(800, 600, 1f), DesktopOptions(frameRate = 60, animations = true))
+        assertEquals(true, fast.endsWith("FPS=60\nANIMATIONS=1\n"))
+    }
+
+    @Test
+    fun `Bildrate ausserhalb des Bereichs wird abgelehnt`() {
+        assertThrows(IllegalArgumentException::class.java) { DesktopOptions(frameRate = 0) }
+        assertThrows(IllegalArgumentException::class.java) { DesktopOptions(frameRate = 240) }
     }
 
     @Test

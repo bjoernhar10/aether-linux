@@ -142,6 +142,21 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
 - **No Plasma shell** (Plasma panel, KWin) and no Discover: Plasma 6.8 needs a GPU render node
   that Android does not give apps (ADR-032).
 
+### Performance profiles
+
+Settings → Leistung (performance) offers three presets (ADR-041). **Balanced** is the default.
+
+| Profile | Desktop resolution | Frame rate | KDE animations | Scrollback |
+|---|---|---|---|---|
+| Battery Saver | up to 1280×800 | 15 fps | off | 1,000 lines |
+| Balanced | up to 1920×1200 | 30 fps | off | 5,000 lines |
+| Performance | screen resolution | 60 fps | on | 20,000 lines |
+
+Each value can still be changed on its own. The overview shows only values Android actually
+provides: device RAM, guest memory (PSS), storage, guest CPU time (as a share of one core) and
+battery level. Device-wide CPU load and per-app battery use are not available to apps and are
+not shown. How much each profile saves on the tablet has not been measured yet (O-57).
+
 ### Terminal shortcuts
 
 | Shortcut | Action |

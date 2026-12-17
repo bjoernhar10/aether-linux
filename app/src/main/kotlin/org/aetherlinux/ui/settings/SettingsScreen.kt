@@ -55,7 +55,8 @@ import org.aetherlinux.ui.theme.Spacing
 /** Unterseiten des Bereichs „Einstellungen“. */
 enum class SettingsSection(val title: String, val summary: String, val icon: ImageVector) {
     TERMINAL("Terminal", "Schrift, Scrollback, Sondertasten", AetherIcons.Terminal),
-    DESKTOP("Desktop", "Skalierung, Auflösung, Eingabe, Audio", AetherIcons.Desktop),
+    DESKTOP("Desktop", "Skalierung, Auflösung, Bildrate, Eingabe, Audio", AetherIcons.Desktop),
+    PERFORMANCE("Leistung", "Akku sparen, Ausgewogen, Leistung", AetherIcons.Memory),
     INPUT("Tastatur und Bedienung", "Tastenkürzel, Maus, Trackpad", AetherIcons.Keyboard),
     COMPATIBILITY("Kompatibilität", "Gerät und Android-Version prüfen", AetherIcons.Shield),
     RUNTIME("Runtime-Diagnose", "PRoot-Prüfungen ausführen", AetherIcons.Runtime),

@@ -30,12 +30,19 @@ data class DesktopOptions(
     val audio: Boolean = false,
     /** XKB-Layout im Gast; „de“ = deutsche QWERTZ-Tastatur. */
     val keymap: String = "de",
+    /** Höchstrate der VNC-Bildaktualisierungen (Xvnc `-FrameRate`). */
+    val frameRate: Int = 30,
+    /** Animationen der KDE-Anwendungen (kdeglobals AnimationDurationFactor). */
+    val animations: Boolean = false,
 ) {
     init {
         require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
+        require(frameRate in MIN_FRAME_RATE..MAX_FRAME_RATE) { "invalid frame rate: $frameRate" }
     }
 
     companion object {
+        const val MIN_FRAME_RATE = 5
+        const val MAX_FRAME_RATE = 60
         val KEYMAP = Regex("[a-z]{2,3}(\\([a-z0-9_]+\\))?")
     }
 }
@@ -218,6 +225,8 @@ class DesktopSession(
             append("DPI=").append(mode.dpi.coerceIn(48, 480)).append('\n')
             append("AUDIO=").append(if (options.audio) 1 else 0).append('\n')
             append("KEYMAP=").append(options.keymap).append('\n')
+        append("FPS=").append(options.frameRate).append('\n')
+        append("ANIMATIONS=").append(if (options.animations) 1 else 0).append('\n')
         }
     }
 }

@@ -24,7 +24,7 @@ CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/aether-desktop"
 log() { printf '[aether-desktop] %s\n' "$*" >&2; }
 
 # ---- Konfiguration (kein "source": nur geprüfte Schlüssel und Werte) ----------
-WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software
+WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software FPS=30 ANIMATIONS=0
 read_config() {
     local file="$D/session.conf" key value
     [ -f "$file" ] || return 0
@@ -36,11 +36,14 @@ read_config() {
             KEYMAP) [[ "$value" =~ ^[a-z]{2,3}(\([a-z0-9_]+\))?$ ]] && KEYMAP="$value" ;;
             DISPLAY_NUMBER) [[ "$value" =~ ^[1-9]$ ]] && DISPLAY_NUMBER="$value" ;;
             RENDER) [[ "$value" =~ ^(software)$ ]] && RENDER="$value" ;;
+            FPS) [[ "$value" =~ ^[0-9]{1,2}$ ]] && FPS="$value" ;;
+            ANIMATIONS) [[ "$value" =~ ^[01]$ ]] && ANIMATIONS="$value" ;;
         esac
     done < "$file"
     [ "$WIDTH" -ge 320 ] && [ "$WIDTH" -le 8192 ] || WIDTH=1280
     [ "$HEIGHT" -ge 240 ] && [ "$HEIGHT" -le 8192 ] || HEIGHT=800
     [ "$DPI" -ge 48 ] && [ "$DPI" -le 480 ] || DPI=96
+    [ "$FPS" -ge 5 ] && [ "$FPS" -le 60 ] || FPS=30
 }
 
 REQUIRED=(Xvnc xauth mcookie setxkbmap xrdb xsetroot dbus-run-session openbox tint2 kded6 dolphin konsole kate systemsettings)
@@ -178,6 +181,12 @@ EOF
     # KDE-Anwendungen: Breeze, deutsches Layout, keine Dateiindizierung (Leistung).
     [ -f "$HOME/.config/kdeglobals" ] || printf '[General]\nColorScheme=BreezeLight\n\n[Icons]\nTheme=breeze\n\n[KDE]\nwidgetStyle=Breeze\n' > "$HOME/.config/kdeglobals"
     [ -f "$HOME/.config/baloofilerc" ] || printf '[Basic Settings]\nIndexing-Enabled=false\n' > "$HOME/.config/baloofilerc"
+    # Animationen folgen dem Leistungsprofil der App: llvmpipe rendert jedes
+    # Zwischenbild auf der CPU. Nur dieser eine Schlüssel wird gesetzt.
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+        kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor "$([ "$ANIMATIONS" = 1 ] && echo 1 || echo 0)" ||
+            log "AnimationDurationFactor nicht gesetzt"
+    fi
 }
 
 # ---- innerer Teil (läuft unter dbus-run-session) ---------------------------------
@@ -255,6 +264,7 @@ session() {
         -SecurityTypes VncAuth -PasswordFile "$D/vnc.passwd" \
         -nolisten tcp -nolisten local -AcceptSetDesktopSize=1 \
         -AcceptCutText=1 -SendCutText=1 -SetPrimary=0 -SendPrimary=0 \
+        -FrameRate="$FPS" \
         > "$D/xvnc.log" 2>&1 &
     XVNC_PID=$!
     trap 'shutdown_session; exit 0' TERM INT HUP
@@ -279,7 +289,7 @@ session() {
     dbus-run-session -- "$0" inner >> "$D/session.log" 2>&1 &
     SESSION_PID=$!
     touch "$D/ready"
-    log "Sitzung bereit (${WIDTH}x${HEIGHT}, ${DPI} dpi, Audio=$AUDIO)"
+    log "Sitzung bereit (${WIDTH}x${HEIGHT}, ${DPI} dpi, ${FPS} fps, Animationen=$ANIMATIONS, Audio=$AUDIO)"
 
     while :; do
         [ -f "$D/stop" ] && break

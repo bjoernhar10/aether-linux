@@ -18,9 +18,9 @@ class InstanceProcessesTest {
         val root: File = tmp.newFolder("proc")
         val alive = LinkedHashMap<Int, String>()
 
-        fun add(pid: Int, ppid: Int, name: String, cmd: List<String>, start: Long = pid * 10L, pss: Long? = null, rss: Long = 100, maps: String = "", state: String = "S") {
+        fun add(pid: Int, ppid: Int, name: String, cmd: List<String>, start: Long = pid * 10L, pss: Long? = null, rss: Long = 100, maps: String = "", state: String = "S", utime: Long = 0, stime: Long = 0) {
             val d = File(root, "$pid").apply { mkdirs() }
-            File(d, "stat").writeText("$pid ($name) $state $ppid 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 $start 1000 10")
+            File(d, "stat").writeText("$pid ($name) $state $ppid 1 1 0 -1 0 0 0 0 0 $utime $stime 0 0 20 0 1 0 $start 1000 10")
             File(d, "cmdline").writeBytes(cmd.joinToString("\u0000", postfix = "\u0000").toByteArray())
             File(d, "status").writeText("Name:\t$name\nVmRSS:\t   $rss kB\n")
             if (pss != null) File(d, "smaps_rollup").writeText("00400000-ffff ---p 00000000 00:00 0 [rollup]\nRss: 1 kB\nPss:   $pss kB\n")
@@ -125,5 +125,19 @@ class InstanceProcessesTest {
             proc.destroyForcibly()
         }
         assertTrue(Files.isDirectory(root.toPath()))
+    }
+
+    @Test
+    fun cpuTicksAndPercent() {
+        val proc = FakeProc()
+        proc.add(100, 1, "proot", listOf("/data/app/lib/libproot.so", "--rootfs=$rootfs", "/bin/bash"), utime = 30, stime = 20)
+        proc.add(101, 100, "bash", listOf("/bin/bash"), utime = 5, stime = 5)
+        val usage = InstanceProcesses(proc.root, selfPid = 1, signal = { _, _ -> }).scan(File(rootfs), withMemory = false)
+        assertEquals(60L, usage.cpuTicks)
+        // 50 Ticks in 1 s bei 100 Ticks/s = halber Kern
+        assertEquals(50, InstanceProcesses.cpuPercent(0, 0, 50, 1_000, 100))
+        assertEquals(250, InstanceProcesses.cpuPercent(100, 0, 600, 2_000, 100))
+        assertEquals(null, InstanceProcesses.cpuPercent(10, 0, 5, 1_000, 100))
+        assertEquals(null, InstanceProcesses.cpuPercent(0, 1_000, 5, 1_000, 100))
     }
 }

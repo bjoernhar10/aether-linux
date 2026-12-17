@@ -150,6 +150,8 @@ class DesktopView(context: Context) : View(context) {
 
         override fun onClipboard(text: String) {
             post {
+                // Unveränderter Text: kein erneutes setPrimaryClip (löst sonst Listener und Hinweis-Toast aus).
+                if (text == lastClipboard) return@post
                 lastClipboard = text
                 clipboard?.setPrimaryClip(ClipData.newPlainText("Aether Linux", text))
             }
