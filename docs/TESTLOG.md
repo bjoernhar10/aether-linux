@@ -440,13 +440,24 @@ aus T-30/T-32. Der Host-Test läuft als root (siehe O-46).
 | Modul | Tests | übersprungen | Fehler |
 |---|---|---|---|
 | `:backup` (Rundreise mit Rechten 0000–0777, Symlinks inkl. hängender und absoluter, Hardlinks als Kopie, leere Verzeichnisse, mtimes, Unicode- und `\`-Namen, Sockets/FIFOs übersprungen; manipulierte Archive: Pfad-Traversal, Symlink-Elternverzeichnis, Duplikat, fremder Eintragstyp, falsche Prüfsumme, abgeschnittenes gzip, fehlendes Manifest, zu neue Formatversion; zu wenig Speicher; Abbruch räumt das Ziel auf; `RootfsSwap` inkl. Rollback und Absturz-Wiederherstellung) | 14 | 0 | 0 |
-| `:rootfs` (u. a. `DistributionTest`: Erkennung über `ID`/`ID_LIKE`, os-release über Gast-Symlinks, ELF-Architektur; Hostname in `/etc/hosts`; `\` ist ein normales Namenszeichen) | 36 | 0 | 0 |
+| `:rootfs` (u. a. `FileTreesTest`: 0000-Verzeichnis wird vollständig durchlaufen und wiederhergestellt; `DistributionTest`: Erkennung über `ID`/`ID_LIKE`, os-release über Gast-Symlinks, ELF-Architektur; Hostname in `/etc/hosts`; `\` ist ein normales Namenszeichen) | 37 | 0 | 0 |
 | `:instance` (Umbenennen, Konfiguration validieren und speichern, alte JSON-Dateien ohne Konfiguration laden) | 11 | 0 | 0 |
 | `:runtime:process` (`InstanceProcesses` gegen nachgebautes `/proc` und einen echten Prozess: Zuordnung über `--rootfs=`, Nachfahren und cwd; SIGTERM → SIGKILL, Gast vor Tracer, PID-Wiederverwendung erkannt) | 14 | 0 | 0 |
 | `:app` (u. a. `ConfigParsingTest` für die Umgebungsvariablen-Eingabe) | 11 | 0 | 0 |
 | übrige Module | 252 | 8 (E2E ohne `-Paether.e2e.dir`) | 0 |
 
 Lint: keine neuen Warnungen (zwei durch den Umbau ungenutzte Strings entfernt).
+
+**Ohne root:** Der erste CI-Lauf (Runner ohne root) scheiterte in `:backup` an Dateien mit Modus
+0000, die lokal als root unbemerkt blieben:
+- `BackupWriter`/`FileTrees.usage` setzten `u+rx` nur für das Auflisten eines 0000-Verzeichnisses;
+  beim anschließenden Abstieg fehlte das `x`. Jetzt bleibt es für den ganzen Teilbaum gesetzt.
+- `BackupReader` setzte erst die Rechte, dann die Zeit; Java öffnet die Datei zum Setzen der Zeit,
+  was bei 0000 scheitert. Reihenfolge getauscht.
+
+Lokal reproduziert und bestätigt mit entzogenen Root-Rechten
+(`capsh --drop=cap_dac_override,cap_dac_read_search,cap_fowner -- -c "./gradlew :backup:test :rootfs:test …"`):
+vorher 8 von 14 Fehlern, danach alle grün; neuer Regressionstest `FileTreesTest`.
 
 ### T-35 Instanz Ende-zu-Ende (`InstanceBackupEndToEndTest`, bestanden)
 
@@ -475,5 +486,5 @@ ADR-035), Regressionstests in `:rootfs` und `:backup`; Altlast in bestehenden In
 | Export/Import über das Storage Access Framework (Dateiauswahl, Cloud-Anbieter) | kein Gerät/Emulator – O-41; nur kompiliert und gelintet. Die Stream-Logik dahinter ist dieselbe wie im Host-Test |
 | UI der Instanzverwaltung (Dialoge, Bestätigungen, Fortschritt) | kein Gerät – O-41 |
 | Speicherplatzprüfung mit `StorageManager.getAllocatableBytes` | nur auf Android – O-41 |
-| Lesepfad für Dateien mit Modus 0000 | Host läuft als root – O-46 |
+| Modus-0000-Pfad im Host-E2E und auf Android | Host-E2E läuft als root; abgedeckt durch Unit-Tests ohne Root-Rechte (CI, `capsh`) – O-46 |
 | Debian, Ubuntu, Fedora, Alpine | bewusst nur vorbereitet (ADR-033), nicht installierbar |

@@ -39,17 +39,18 @@ object FileTrees {
         var links = 0L
         var other = 0L
         var lastReport = 0L
-        val stack = ArrayDeque<Path>()
-        stack.addLast(root)
-        while (stack.isNotEmpty()) {
+        suspend fun visit(path: Path) {
             coroutineContext.ensureActive()
-            val path = stack.removeLast()
-            val attrs = attributesOrNull(path) ?: continue
+            val attrs = attributesOrNull(path) ?: return
             when {
                 attrs.isSymbolicLink -> links++
                 attrs.isDirectory -> {
                     dirs++
-                    runCatching { withReadableDirectory(path) { listChildren(path) } }.getOrDefault(emptyList()).forEach(stack::addLast)
+                    try {
+                        withOwnerAccess(path) { listChildren(path).forEach { visit(it) } }
+                    } catch (_: IOException) {
+                        // nicht lesbares Verzeichnis: Inhalt wird nicht mitgezählt
+                    }
                 }
                 attrs.isRegularFile -> {
                     files++
@@ -62,6 +63,7 @@ object FileTrees {
                 onProgress(Usage(bytes, files, dirs, links, other))
             }
         }
+        visit(root)
         return Usage(bytes, files, dirs, links, other).also(onProgress)
     }
 
@@ -76,16 +78,29 @@ object FileTrees {
         Files.newDirectoryStream(dir).use { stream: DirectoryStream<Path> -> stream.sortedBy { it.fileName.toString() } }
 
     /**
-     * Führt [block] aus; scheitert er an fehlenden Rechten des Eigentümers,
-     * werden `u+rx` vorübergehend gesetzt und danach zurückgenommen.
+     * Führt [block] mit Lese- und Durchsuchrecht des Eigentümers (`u+rx`) auf
+     * [dir] aus. Fehlen sie, werden sie für die gesamte Dauer von [block]
+     * gesetzt – also auch während des Abstiegs in Unterverzeichnisse, denn
+     * ohne `x` auf [dir] sind auch dessen Kinder nicht erreichbar – und
+     * danach zurückgenommen. Ohne Wirkung, wenn die Rechte schon da sind.
      */
-    fun <T> withReadableDirectory(dir: Path, block: () -> T): T = try {
-        block()
-    } catch (_: AccessDeniedException) {
-        withTemporaryPermissions(dir, setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE), block)
+    inline fun <T> withOwnerAccess(dir: Path, block: () -> T): T {
+        val original = Files.getPosixFilePermissions(dir, LinkOption.NOFOLLOW_LINKS)
+        if (original.contains(PosixFilePermission.OWNER_READ) && original.contains(PosixFilePermission.OWNER_EXECUTE)) {
+            return block()
+        }
+        Files.setPosixFilePermissions(dir, original + PosixFilePermission.OWNER_READ + PosixFilePermission.OWNER_EXECUTE)
+        try {
+            return block()
+        } finally {
+            Files.setPosixFilePermissions(dir, original)
+        }
     }
 
-    /** Wie [withReadableDirectory] für Dateien (`u+r`). */
+    /**
+     * Führt [block] aus; scheitert er an fehlenden Rechten des Eigentümers,
+     * wird `u+r` vorübergehend gesetzt und danach zurückgenommen.
+     */
     fun <T> withReadableFile(file: Path, block: () -> T): T = try {
         block()
     } catch (_: AccessDeniedException) {

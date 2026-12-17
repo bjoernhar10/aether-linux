@@ -176,8 +176,10 @@ class BackupReader {
                     }
                     if (copied != entry.size) throw IntegrityException("Datei unvollständig: /$relative")
                     if (path != null) {
-                        Files.setPosixFilePermissions(path, BackupWriter.toPermissions(mode))
+                        // Zeit vor den Rechten: Java öffnet die Datei zum Setzen der
+                        // Zeit, was ohne root bei Modus 0000 scheitern würde.
                         Files.setLastModifiedTime(path, FileTime.from(entry.lastModifiedTime.toInstant()))
+                        Files.setPosixFilePermissions(path, BackupWriter.toPermissions(mode))
                     }
                 }
                 else -> throw IntegrityException("Nicht unterstützter Eintragstyp in /$relative")
@@ -208,8 +210,8 @@ class BackupReader {
         if (target != null) {
             onProgress(BackupProgress(BackupProgress.Phase.READING, manifest.contentBytes, manifest.contentBytes, manifest.entries, manifest.entries))
             for ((dir, mode, mtime) in directories.asReversed()) {
-                Files.setPosixFilePermissions(dir, BackupWriter.toPermissions(mode))
                 Files.setLastModifiedTime(dir, FileTime.from(mtime, java.util.concurrent.TimeUnit.SECONDS))
+                Files.setPosixFilePermissions(dir, BackupWriter.toPermissions(mode))
             }
         }
         report()

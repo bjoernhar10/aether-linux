@@ -194,14 +194,17 @@ class BackupWriter(private val compressionLevel: Int = 3) {
             val attrs = FileTrees.attributesOrNull(path) ?: return
             visit(relative, path, attrs)
             if (attrs.isDirectory) {
-                val children = try {
-                    FileTrees.withReadableDirectory(path) { FileTrees.listChildren(path) }
+                try {
+                    // u+rx bleibt für den ganzen Teilbaum gesetzt: Kinder eines
+                    // 0000-Verzeichnisses sind nur mit x auf ihm erreichbar.
+                    FileTrees.withOwnerAccess(path) {
+                        for (child in FileTrees.listChildren(path)) {
+                            val name = child.fileName.toString()
+                            recurse(child, if (relative.isEmpty()) name else "$relative/$name")
+                        }
+                    }
                 } catch (e: AccessDeniedException) {
                     throw BackupException("Verzeichnis nicht lesbar: /$relative", e)
-                }
-                for (child in children) {
-                    val name = child.fileName.toString()
-                    recurse(child, if (relative.isEmpty()) name else "$relative/$name")
                 }
             }
         }

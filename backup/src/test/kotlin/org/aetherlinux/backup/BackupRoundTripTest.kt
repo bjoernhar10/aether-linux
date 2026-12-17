@@ -373,7 +373,7 @@ class BackupRoundTripTest {
                 attrs.isSymbolicLink -> map[rel] = Triple('l', "", Files.readSymbolicLink(p).toString().toByteArray())
                 attrs.isDirectory -> {
                     map[rel] = Triple('d', PosixFilePermissions.toString(Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS)), ByteArray(0))
-                    FileTrees.withReadableDirectory(p) { FileTrees.listChildren(p) }.forEach { visit(it, "$rel/${it.fileName}") }
+                    FileTrees.withOwnerAccess(p) { FileTrees.listChildren(p).forEach { visit(it, "$rel/${it.fileName}") } }
                 }
                 else -> map[rel] = Triple(
                     'f',
