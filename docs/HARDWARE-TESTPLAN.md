@@ -105,6 +105,16 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E21 | „Beenden“ in der Desktop-Leiste; Zeit bis „Beendet“ notieren | Höchstens 40 s, danach keine Desktop-Prozesse |
 | E22 | *Einstellungen → Desktop → Sitzung: Openbox*, starten | Openbox-Sitzung wie in alpha.2 (Rückfall bleibt nutzbar) |
 
+### GPU (0.1.0-alpha.4, ADR-044)
+
+| Nr. | Schritt | Erwartet |
+|---|---|---|
+| E23 | *Desktop → Grafik-Selbsttest → Selbsttest starten* (Desktop beendet) | Nach einigen Minuten Bericht: GPU-Name laut Android, Rendertest „ok“, VirGL- und llvmpipe-Zeile mit ms/Bild und „Ergebnis: …“ – Text vollständig notieren |
+| E24 | *Einstellungen → Diagnose exportieren*, Abschnitt „GPU“ | Vollständige Geräteanalyse (EGL-, GLES-, Vulkan-Erweiterungen, `/dev/mali0` bzw. `/dev/kgsl-3d0`) – Bericht zurückschicken |
+| E25 | *Einstellungen → Desktop → Grafik: Hardwarebeschleunigung*, Plasma starten; in Konsole `pacman -S --needed mesa-utils glmark2`, dann `eglinfo -B \| grep -i renderer` und `glmark2 -b build -b texture -b shading` | Renderer `virgl (<GPU-Name>)`; glmark2-Punktzahl notieren |
+| E26 | Wie E25 mit *Grafik: Software-Rendering* | Renderer llvmpipe; Punktzahl zum Vergleich |
+| E27 | Mit Hardwarebeschleunigung 10 min Plasma bedienen (Startmenü, Dolphin, Kate, Systemeinstellungen) | Keine Grafikfehler oder Abstürze; sonst „Software-Rendering“ wählen und Diagnose schicken |
+
 ## F – Maus, Touchpad, Touch
 
 | Nr. | Schritt | Erwartet |
@@ -124,7 +134,7 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | G2 | `time (dd if=/dev/zero of=/tmp/t bs=1M count=500 conv=fsync); rm /tmp/t` | Schreibrate |
 | G3 | `time python -c "sum(i*i for i in range(10**7))"` | Sekunden |
 | G4 | `time pacman -Qi > /dev/null` | Sekunden (PRoot-Overhead bei vielen Dateizugriffen) |
-| G5 | `pacman -S mesa-utils`, im Desktop-Konsole `glxinfo -B \| grep renderer`, `glxgears` 30 s | Renderer (erwartet llvmpipe), FPS-Ausgabe |
+| G5 | `pacman -S mesa-utils`, im Desktop-Konsole `eglinfo -B \| grep renderer`, `glxgears` 30 s, je mit Grafik „Software“ und „Hardwarebeschleunigung“ | Renderer (llvmpipe bzw. virgl), FPS-Ausgabe (`glxinfo` scheitert mit virgl an BadMatch, ADR-044) |
 | G6 | Desktop im Profil „Ausgewogen“ 30 min mit Dolphin und Kate geöffnet, Bildschirm an | Akkustand vorher/nachher, Gerät spürbar warm? |
 | G7 | Übersicht der App: RAM der Instanz (PSS) bei laufendem Desktop | Wert |
 | G8 | Subjektiv: Eingabeverzögerung Terminal und Desktop (gut / spürbar / störend) | Einschätzung |

@@ -50,6 +50,7 @@ unsigned release APK and a debug APK as build artifacts.
 | Dependencies | Nothing from Termux or its packages |
 | Distribution | Official Arch Linux ARM rootfs (`aarch64`) |
 | Desktop | KDE Plasma 6 (KWin on a virtual Wayland output, software rendering, ADR-043); a simple Openbox session stays available |
+| Graphics | OpenGL apps optionally on the GPU via VirGL (virglrenderer on Android's GLES driver, ADR-044, untested on devices); otherwise Mesa llvmpipe |
 | Input | Physical keyboard and mouse/touchpad first |
 | Ethics | No ads, no subscriptions, no telemetry, no network access without user action |
 
@@ -151,6 +152,9 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
   - started without systemd (`startplasma-wayland` with its own D-Bus session bus)
   - software rendering with Mesa llvmpipe; `/dev/udmabuf`, which KWin needs for this and Android
     does not provide, is emulated for KWin by a small preload library
+  - optional GPU acceleration for OpenGL programs: a VirGL server (virglrenderer 1.3.0) inside
+    the app runs guest Mesa's commands on Android's OpenGL ES driver; a self-test decides whether
+    "Automatic" uses it (ADR-044, not tested on a device)
   - a small RFB bridge reads frames from KWin's screenshot interface and sends input through
     KWin's EIS interface (libei); both are compiled inside the guest from source shipped in the app
 - **Openbox session** (fallback, not Plasma): TigerVNC (Xvnc), Openbox and tint2 with the same

@@ -832,3 +832,89 @@ aus einem zweiten PRoot-Baum (wie ein Terminal-Tab) öffnen Konsole, Dolphin und
 **Alternativen:** KRdp (braucht PipeWire-Screencast, also ebenfalls einen Allocator, und lauscht auf
 TCP), krfb-virtualmonitor (stürzt ohne Render-Gerät ab, lauscht auf 0.0.0.0), weston/wayvnc als
 Zwischencompositor (plasmashell zeichnet nur unter KWin, ADR-032), Kernel-udmabuf (nicht verfügbar).
+
+## ADR-044 – GPU-Beschleunigung: VirGL (virglrenderer-vtest) auf dem Android-GLES-Treiber
+**Status:** angenommen (0.1.0-alpha.4) als Proof of Concept; **auf dem Zielgerät nicht getestet**.
+Auf dem Test-Host (x86-64, Gast unter qemu-user) ist nur die Funktionskette belegt, nicht die
+Beschleunigung durch eine echte GPU.
+
+**Kontext:** Fastfetch meldet im Gast `Mesa LLVMpipe`. Ziel: die GPU des Tablets für grafische
+Linux-Anwendungen und KDE Plasma nutzen – ohne Root, ohne ADB, ohne entsperrten Bootloader, mit
+der vorhandenen PRoot-Laufzeit und dem vorhandenen Desktop-Viewer. Eine Apps unter Android 16
+zugängliche GPU-Schnittstelle gibt es nur im eigenen (bionic-)Prozess: EGL/OpenGL ES und Vulkan
+über den System-Loader. `/dev/dri` (DRM) gibt es auf Android-Geräten nicht oder nicht für Apps; Mali-
+GPUs werden vom proprietären kbase-Treiber (`/dev/mali0`) bedient, Adreno von KGSL
+(`/dev/kgsl-3d0`). Welche GPU das Tablet wirklich hat, ist **nicht nachgewiesen** (README nennt
+Dimensity 8400 / Mali-G720 ohne Prüfung) – dafür gibt es jetzt die Geräteanalyse.
+
+**Geräteanalyse:** `libaethergpuinfo.so` (eigenes Programm, eigener Prozess) gibt aus:
+Build-/SoC-Eigenschaften (`ro.soc.*`, `ro.hardware.egl/vulkan`), Zugriff auf Gerätedateien
+(`/dev/mali0`, `/dev/kgsl-3d0`, `/dev/dri/*`, dma-heap, ion, udmabuf), Treiberdateien unter
+`/vendor/lib64/egl` und `hw`, EGL (Version, Hersteller, Erweiterungen), OpenGL ES 3.x (Vendor,
+Renderer, Version, Erweiterungen, **Rendertest** mit Pixelprüfung und Zeitmessung), Vulkan (Loader,
+Geräte, API, Treiber-ID und -Version, Konformität, Geräteerweiterungen) und AHardwareBuffer
+(Unterstützung, Allokation). Die Ausgabe steht im Diagnosebericht.
+
+**Bewertung der Optionen** (✓ geeignet, ~ eingeschränkt, ✗ nicht geeignet, ? erst mit Gerätedaten):
+
+| Option | Android 16 | PRoot | GPU (Mali) | ohne Root | Stabilität | OpenGL | Vulkan | KDE Plasma | Leistung | Lizenz |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 VirGL / virglrenderer (vtest) | ✓ nur EGL/GLES im App-Prozess | ✓ Unix-Socket im gebundenen Display-Verzeichnis, Gast-Mesa `virpipe` unverändert | ✓ jeder GLES-3-Treiber | ✓ | ~ Funktionslücken von virgl auf GLES-Hosts; Absturz trifft nur den Client-Prozess | ✓ Gast GL bis 4.x/ES 3.2 je nach Host-Erweiterungen | ✗ | ~ Anwendungen und Plasma-Shell ja, KWin-Compositing nein | ~ Shader auf der GPU, aber Rückkopie jedes Bildes | MIT |
+| 2 Venus (Vulkan über virglrenderer) | ? | ✓ (vtest) | ? braucht Host-Vulkan mit `VK_KHR_external_memory_fd`/`VK_EXT_external_memory_dma_buf`; Android-Treiber bieten meist nur AHardwareBuffer | ✓ | ? | über Zink | ✓ falls Host passt | ✗ (KWin s. u.) | ? | MIT |
+| 3 Zink (GL über Vulkan im Gast) | – | ✓ | braucht Gast-Vulkan → nur über Venus | ✓ | ~ | ✓ | – | ✗ | ? | MIT |
+| 4 Mesa-Hardwaretreiber im Gast (Panfrost/PanVK, Freedreno) | ✗ | – | ✗ brauchen DRM-Kerneltreiber (`/dev/dri`), Android nutzt kbase/KGSL | ✗ | – | – | – | – | – | MIT |
+| 5 ANGLE | ✓ | löst den Gastzugang nicht | ✓ | ✓ | ✓ | als Host-GLES für virgl denkbar | – | – | kein Gewinn ohne Fehler im Hersteller-GLES | BSD-3 |
+| 6 Direkte Android-EGL/Vulkan-Brücke in den Gast (libhybris-artig) | ✗ Linker-Namespaces, bionic-Treiber in glibc-Prozessen | ✗ | ~ | ✗ unzuverlässig | ✗ | – | – | – | – | Apache-2.0 |
+| 7 Turnip (Freedreno-Vulkan über KGSL) | ~ | ~ | ✗ **nur Adreno**; auf Mali ausgeschlossen, Gerät per Analyse prüfen (`/dev/kgsl-3d0`) | ✓ (KGSL ist für Apps offen) | ~ | über Zink | ✓ nur Adreno | ~ | gut auf Adreno | MIT |
+| 8 Integrierter beschleunigter X11-Server (Ansatz Termux:X11) | ✓ | ✓ | ✓ | ✓ | ~ | beschleunigt nur die Darstellung, nicht Client-OpenGL | – | ✗ Plasma 6 ist Wayland (KWin) | spart Kopien für X11-Sitzungen | GPL-3.0 |
+
+Nicht untersucht: gfxstream (Googles Grafik-Streaming); als Alternative zu VirGL möglich, setzt aber
+einen passenden Gast-Mesa-Treiber und einen eigenen Host-Teil voraus.
+
+**KWin:** Das Compositing von KWin braucht ein EGL-Gerät, das dma-bufs importiert (DRM-Render-Node
+oder das Software-Gerät aus ADR-043). VirGL über vtest liefert keines; KWin, Xwayland und Xvnc
+rendern daher weiter mit llvmpipe. Beschleunigt werden OpenGL-Clients: Anwendungen und die
+Plasma-Shell (Qt Quick).
+
+**Entscheidung:**
+- `libaethervirgl.so`: virglrenderer 1.3.0 mit dem vtest-Server (MIT), für Android gebaut gegen
+  libepoxy 1.5.10 (MIT), das `libEGL.so`/`libGLESv2.so` des Systems lädt. Android-EGL kennt weder GBM
+  noch `EGL_MESA_platform_surfaceless`; daher läuft virglrenderer ohne eigenes EGL-Backend mit den
+  Rückrufen `create_gl_context`/`make_current` aus `aether_egl.c` (Standard-Display, ES-3-Konfiguration,
+  dauerhafter Wurzelkontext für geteilte Kontexte, surfaceless oder 1×1-Pbuffer). Einzige Änderung am
+  Fremdcode: `third_party/virglrenderer/aether-android-egl.patch`.
+- Der Server läuft als **eigener Prozess** der App (execve aus nativeLibraryDir) und forkt je Client;
+  ein Treiberabsturz trifft weder die App noch andere Clients. Socket `vtest.sock` im privaten
+  Display-Verzeichnis (0700, Bind-Mount `/run/aether-display`), kein TCP, keine neue Berechtigung.
+- Im Gast: `GALLIUM_DRIVER=virpipe VTEST_SOCKET_NAME=/run/aether-display/vtest.sock
+  LIBGL_ALWAYS_SOFTWARE=1` für die Programme der Sitzung (`RENDER=virgl` in `session.conf`). Fehlt
+  der Socket, setzt `aether-desktop` llvmpipe. Terminal-Tabs der App sehen das Display-Verzeichnis
+  nicht und bekommen llvmpipe.
+- Einstellung „Grafik“: **Automatisch** (VirGL nur, wenn der letzte Selbsttest VirGL auf einem
+  Hardware-Treiber mit korrektem Prüfbild **und schneller als llvmpipe** gemessen hat), **Hardware-
+  beschleunigung (VirGL)** (Rückfall auf llvmpipe, wenn der Server nicht startet), **Software-
+  Rendering (llvmpipe)** (manueller Rückfall). Experimentelle Backends werden nicht angeboten, weil es
+  keine nutzbaren gibt (Venus/Zink s. o.).
+- **Grafik-Selbsttest** (Bereich Desktop): Geräteanalyse mit Rendertest auf dem Android-Treiber,
+  VirGL-Server starten, im Gast `aether-gltest` (Quelltext im APK, im Gast gebaut) einmal mit VirGL
+  und einmal mit llvmpipe: Prüfbild 512×512 mit rechenintensivem Shader, Pixelprüfung, ms/Bild. Ein
+  Renderer-Name allein zählt nicht; `virgl (llvmpipe …)` gilt ausdrücklich nicht als Hardware.
+
+**Sicherheit:** Gastprogramme schicken Befehlsströme an virglrenderer und den GPU-Treiber. Ein Fehler
+darin könnte Code mit der UID der App ausführen – dieselbe UID, unter der der Gast ohnehin läuft
+(PRoot ist keine Sandbox, ADR-040); kein Rechtegewinn. Keine Android-Schutzmechanismen werden
+abgeschaltet.
+
+**Ergebnisse (Test-Host, nicht Gerät):** Host-EGL ist Mesa llvmpipe; der Server läuft mit denselben
+`aether_egl`-Rückrufen. Im Gast (Arch Linux ARM, Mesa 26.3.2, qemu-user): `eglinfo -B` meldet
+`virgl (LLVMPIPE (LLVM 20.1.2, 256 bits))`, GL 4.3, ES 3.2; `glmark2 --validate`: build, texture,
+phong „Validation Success“, refract „Unknown“; `aether-desktop gltest`: VirGL ok, Pixel
+255,128,64,255. Die Zeiten (VirGL 7,9 ms/Bild gegen llvmpipe 6774 ms/Bild) zeigen nur, dass die
+Arbeit im nativen Host-Prozess statt im emulierten Gast läuft – **keine** GPU-Messung. Die
+Android-Builds (`libaethervirgl.so`, `libaethergpuinfo.so`) sind gebaut, aber nicht ausgeführt.
+`glxinfo` mit virpipe scheitert an `X_GetImage` (BadMatch) im Software-Winsys von Mesa; für Prüfungen
+`eglinfo`, `glmark2` oder den Selbsttest verwenden.
+
+**Offen:** Ergebnis auf dem Tablet (Geräteanalyse, Selbsttest, glmark2 VirGL gegen llvmpipe);
+Verhalten der Plasma-Shell mit VirGL; Venus erst prüfen, wenn die Analyse passende
+Vulkan-Erweiterungen zeigt. Falls die GPU nicht nutzbar ist, bleibt llvmpipe (nutzt bereits alle Kerne).

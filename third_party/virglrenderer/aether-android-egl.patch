@@ -1,0 +1,38 @@
+--- a/vtest/vtest_renderer.c	2026-12-18 07:09:43.764759248 +0000
++++ b/vtest/vtest_renderer.c	2026-12-18 07:09:43.767785289 +0000
+@@ -237,11 +237,21 @@
+    return fd;
+ }
+ 
++#ifdef AETHER_ANDROID_EGL
++/* Aether Linux: GL-Kontexte vom Android-EGL-Treiber statt GBM/surfaceless (aether_egl.c). */
++#include "aether_egl.h"
++#endif
++
+ static struct virgl_renderer_callbacks renderer_cbs = {
+    .version = VIRGL_RENDERER_CALLBACKS_VERSION,
+    .write_fence = vtest_write_implicit_fence,
+    .get_drm_fd = vtest_get_drm_fd,
+    .write_context_fence = vtest_write_context_fence,
++#ifdef AETHER_ANDROID_EGL
++   .create_gl_context = aether_egl_create_context,
++   .destroy_gl_context = aether_egl_destroy_context,
++   .make_current = aether_egl_make_current,
++#endif
+ };
+ 
+ 
+@@ -613,6 +623,13 @@
+ 
+    ctx_flags |= VIRGL_RENDERER_THREAD_SYNC |
+                 VIRGL_RENDERER_USE_EXTERNAL_BLOB;
++#ifdef AETHER_ANDROID_EGL
++   /* Eigene Kontexte über Callbacks, immer OpenGL ES (Android-Treiber). */
++   ctx_flags &= ~(VIRGL_RENDERER_USE_EGL | VIRGL_RENDERER_USE_GLX | VIRGL_RENDERER_USE_SURFACELESS);
++   ctx_flags |= VIRGL_RENDERER_USE_GLES;
++   if (aether_egl_init())
++      return -1;
++#endif
+    ret = virgl_renderer_init(&renderer, ctx_flags, &renderer_cbs);
+    if (ret) {
+       fprintf(stderr, "failed to initialise renderer.\n");

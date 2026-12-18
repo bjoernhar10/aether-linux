@@ -35,6 +35,13 @@ enum class DesktopSessionType(val key: String, val title: String) {
     OPENBOX("openbox", "Openbox (einfache Sitzung, kein Plasma)"),
 }
 
+/**
+ * Grafik der Linux-Anwendungen (ADR-044). SOFTWARE: Mesa llvmpipe auf der CPU. VIRGL: Mesa
+ * `virpipe` schickt die OpenGL-Befehle an den VirGL-Server der App, der sie mit dem Android-
+ * GLES-Treiber auf der GPU ausführt. Der Compositor (KWin bzw. Xvnc) rendert immer in Software.
+ */
+enum class RenderBackend(val key: String) { SOFTWARE("software"), VIRGL("virgl") }
+
 /** Einstellungen, die beim Start der Sitzung gelten (Auflösung folgt danach per RFB). */
 data class DesktopOptions(
     val audio: Boolean = false,
@@ -45,6 +52,7 @@ data class DesktopOptions(
     /** Animationen der KDE-Anwendungen (kdeglobals AnimationDurationFactor). */
     val animations: Boolean = false,
     val session: DesktopSessionType = DesktopSessionType.PLASMA,
+    val render: RenderBackend = RenderBackend.SOFTWARE,
 ) {
     init {
         require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
@@ -250,6 +258,7 @@ class DesktopSession(
             append("FPS=").append(options.frameRate).append('\n')
             append("ANIMATIONS=").append(if (options.animations) 1 else 0).append('\n')
             append("SESSION=").append(options.session.key).append('\n')
+            append("RENDER=").append(options.render.key).append('\n')
         }
     }
 }

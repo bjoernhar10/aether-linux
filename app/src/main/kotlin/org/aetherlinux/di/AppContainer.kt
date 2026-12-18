@@ -20,6 +20,8 @@ import org.aetherlinux.linux.InstanceManager
 import org.aetherlinux.linux.LinuxManager
 import org.aetherlinux.linux.allocatableBytes
 import org.aetherlinux.runtime.api.ProcessRunner
+import org.aetherlinux.runtime.gpu.GpuInfoRunner
+import org.aetherlinux.runtime.gpu.VirglServer
 import org.aetherlinux.runtime.nativeprobe.NativeProbeRunner
 import org.aetherlinux.runtime.nativeprobe.ProbeExecutor
 import org.aetherlinux.runtime.process.JvmProcessRunner
@@ -135,7 +137,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val desktopSettings: DesktopSettingsStore by lazy { DesktopSettingsStore(appContext) }
 
     override val desktopManager: DesktopManager by lazy {
-        DesktopManager(linuxManager, paths, foregroundTracker, applicationScope)
+        DesktopManager(
+            linuxManager, paths, foregroundTracker, applicationScope,
+            GpuInfoRunner(paths, processRunner), VirglServer(paths, processRunner, applicationScope),
+        )
     }
 
     override val instanceManager: InstanceManager by lazy {

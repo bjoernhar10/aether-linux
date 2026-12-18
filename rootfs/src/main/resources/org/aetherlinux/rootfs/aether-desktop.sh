@@ -7,6 +7,11 @@
 #   aether-desktop check     Voraussetzungen prüfen (Ausgabe KEY=VALUE)
 #   aether-desktop diagnose  Desktop-Diagnose (Umgebung, Prozesse, Sockets, Bibliotheken,
 #                            Starttest grafischer Programme gegen die laufende Sitzung)
+#   aether-desktop gltest    Grafik-Selbsttest: Prüfbild mit VirGL (falls vtest.sock da) und llvmpipe
+#
+# Grafik der Anwendungen (ADR-044): RENDER=virgl lässt Mesa (GALLIUM_DRIVER=virpipe) über den
+# VirGL-Server der App ($D/vtest.sock) auf der Android-GPU rendern; ohne Socket oder mit
+# RENDER=software rendert llvmpipe. KWin, Xwayland und Xvnc rendern immer in Software.
 #
 # Aufbau KDE Plasma (ADR-043): kwin_wayland mit virtuellem Ausgang und Software-Rendering
 # (llvmpipe; /dev/udmabuf wird von libaether-udmabuf.so nachgebildet, Android gibt Apps
@@ -49,7 +54,7 @@ read_config() {
             AUDIO) [[ "$value" =~ ^[01]$ ]] && AUDIO="$value" ;;
             KEYMAP) [[ "$value" =~ ^[a-z]{2,3}(\([a-z0-9_]+\))?$ ]] && KEYMAP="$value" ;;
             DISPLAY_NUMBER) [[ "$value" =~ ^[1-9]$ ]] && DISPLAY_NUMBER="$value" ;;
-            RENDER) [[ "$value" =~ ^(software)$ ]] && RENDER="$value" ;;
+            RENDER) [[ "$value" =~ ^(software|virgl)$ ]] && RENDER="$value" ;;
             FPS) [[ "$value" =~ ^[0-9]{1,2}$ ]] && FPS="$value" ;;
             ANIMATIONS) [[ "$value" =~ ^[01]$ ]] && ANIMATIONS="$value" ;;
             SESSION) [[ "$value" =~ ^(plasma|openbox)$ ]] && SESSION="$value" ;;
@@ -327,6 +332,8 @@ plasma_session() {
     # Aus dem Terminal gestartete Programme nutzen Xwayland (der Wayland-Socket liegt im
     # Display-Verzeichnis, das Terminal-Tabs nicht sehen).
     export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
+    read_config
+    app_gl_env  # erst hier: KWin selbst bleibt beim Software-Rendering
     QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11 publish_environment
     unset LD_PRELOAD  # nur KWin und Xwayland brauchen die Nachbildung
     exec startplasma-wayland
@@ -342,6 +349,19 @@ inner() {
     exec openbox --config-file "$CONF_DIR/openbox-rc.xml"
 }
 
+# OpenGL der Anwendungen (ADR-044); fehlt der VirGL-Socket, bleibt es bei llvmpipe.
+app_gl_env() {
+    export LIBGL_ALWAYS_SOFTWARE=1
+    if [ "$RENDER" = virgl ] && [ -S "$D/vtest.sock" ]; then
+        export GALLIUM_DRIVER=virpipe VTEST_SOCKET_NAME="$D/vtest.sock"
+        log "Grafik: VirGL (Android-GPU über den VirGL-Server der App)"
+    else
+        [ "$RENDER" = virgl ] && log "VirGL-Server nicht erreichbar – Software-Rendering (llvmpipe)"
+        export GALLIUM_DRIVER=llvmpipe
+        unset VTEST_SOCKET_NAME
+    fi
+}
+
 # Schreibt $STATE_DIR/env (nach dbus-run-session, erst dann ist die Bus-Adresse bekannt).
 publish_environment() {
     local var
@@ -354,6 +374,8 @@ publish_environment() {
             KDE_SESSION_VERSION QT_QPA_PLATFORM XCURSOR_THEME LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER; do
             printf 'export %s=%q\n' "$var" "${!var:-}"
         done
+        # Terminal-Tabs sehen das Display-Verzeichnis und damit vtest.sock nicht.
+        [ "${GALLIUM_DRIVER:-}" != virpipe ] || echo "export GALLIUM_DRIVER=llvmpipe"
     } > "$STATE_DIR/env.new" && mv -f "$STATE_DIR/env.new" "$STATE_DIR/env"
 }
 
@@ -490,8 +512,8 @@ session() {
     printf 'Xft.dpi: %s\nXcursor.theme: breeze_cursors\nXcursor.size: %s\n' "$DPI" "$(( 24 * DPI / 96 ))" | xrdb -merge
 
     export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 \
-        QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 XCURSOR_THEME=breeze_cursors \
-        LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+        QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 XCURSOR_THEME=breeze_cursors
+    app_gl_env
     export AETHER_DISPLAY_DIR="$D"
     dbus-run-session -- "$0" inner >> "$D/session.log" 2>&1 &
     SESSION_PID=$!
@@ -506,6 +528,24 @@ session() {
 # mit der veröffentlichten Sitzungsumgebung, wartet auf ein Fenster und beendet es.
 TEST_APPS=(xterm konsole dolphin kate qtdiag6)
 APP_TIMEOUT="${AETHER_DIAG_APP_TIMEOUT:-45}"
+
+# ---- Grafik-Selbsttest (ADR-044) --------------------------------------------------------
+# Baut aether-gltest und rendert dasselbe Prüfbild mit VirGL und mit llvmpipe; die App wertet aus.
+gltest() {
+    local bin
+    mkdir -p "$CACHE_DIR" && chmod 700 "$CACHE_DIR" || exit 1
+    command -v cc >/dev/null || { echo "GLTEST_BUILD=fehlgeschlagen (cc fehlt: Desktop-Pakete installieren)"; exit 4; }
+    bin=$(build_helper aether-gltest aether-gltest -lEGL -lGLESv2) ||
+        { echo "GLTEST_BUILD=fehlgeschlagen (siehe session.log)"; exit 4; }
+    echo "GLTEST_BUILD=ok"
+    if [ -S "$D/vtest.sock" ]; then
+        LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=virpipe VTEST_SOCKET_NAME="$D/vtest.sock" timeout 300 "$bin" 2>&1 | sed 's/^/VIRGL /'
+    else
+        echo "VIRGL GLTEST=fehlgeschlagen (kein VirGL-Server-Socket)"
+    fi
+    LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe timeout 300 "$bin" 2>&1 | sed 's/^/LLVMPIPE /'
+    return 0
+}
 
 section() { printf '\n== %s\n' "$*"; }
 
@@ -619,5 +659,6 @@ case "${1:-}" in
     plasma-session) plasma_session ;;
     check) check ;;
     diagnose) diagnose ;;
+    gltest) gltest ;;
     *) echo "Aufruf: aether-desktop session|check|diagnose" >&2; exit 64 ;;
 esac

@@ -116,13 +116,27 @@ What you get, shown through the app's built-in viewer:
 - **KDE Plasma 6** (default): the real KWin window manager and Plasma shell with panel,
   application launcher, task manager, system tray, widgets and KRunner (Alt+Space), plus
   Dolphin, Konsole, Kate and System Settings, in **Breeze Dark**. Plasma runs on a virtual screen
-  and is rendered by the CPU (llvmpipe), because Android gives apps no GPU access (ADR-043).
+  and KWin is rendered by the CPU (llvmpipe), because Android gives apps no GPU device (ADR-043).
+  OpenGL applications can use the GPU through VirGL (see "Graphics" below, ADR-044).
   It has been tested on a Linux host, **not yet on an Android device**.
 - **Openbox (simple session, not Plasma)**: the same KDE applications with the Openbox window
   manager and a tint2 taskbar on TigerVNC. Choose it in the desktop settings ("Sitzung") if
   Plasma does not work on your device.
 
-What you do **not** get: Discover and Flatpak (use pacman), hardware acceleration.
+What you do **not** get: Discover and Flatpak (use pacman), GPU acceleration of the compositor
+(KWin) and Vulkan.
+
+**Graphics** (*Settings → Desktop → Grafik*), applies at the next session start:
+
+- **Automatisch** (default): software rendering until the graphics self-test (*Desktop tab →
+  Grafik-Selbsttest*) has shown that VirGL renders correctly on the GPU and is faster than the CPU.
+- **Hardwarebeschleunigung (VirGL)**: OpenGL programs of the session send their commands to a
+  VirGL server inside the app, which runs them with Android's GPU driver. If the server does not
+  start, the session uses software rendering.
+- **Software-Rendering (llvmpipe)**: CPU only; choose this if programs show graphics errors.
+
+Programs started from the app's terminal tabs always use software rendering. VirGL is an
+experimental proof of concept and has **not been tested on a device yet**.
 
 Installation:
 
@@ -186,7 +200,8 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
   On Android 14 and later you can switch the limit off in the developer options ("Disable child
   process restrictions"). If Plasma parts disappear, try this or use the Openbox session.
 - Ports below 1024 cannot be bound; guest servers listen on `127.0.0.1` by default.
-- Graphics are software-rendered; 3D programs and video are slow.
+- The compositor is software-rendered; GPU use for OpenGL programs (VirGL) is untested on devices,
+  and every frame is copied back from the GPU. 3D programs and video may be slow.
 - Only Arch Linux ARM can be installed for now.
 - Not tested on a device yet (see the status note at the top).
 

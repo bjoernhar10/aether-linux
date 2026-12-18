@@ -10,6 +10,32 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] – 2026-12-18
+
+Test build: GPU acceleration for Linux applications (proof of concept). Tested on a Linux host
+under qemu-user only, **not on an Android device**; whether it accelerates anything on the tablet
+is unknown. Background: [ADR-044](docs/DECISIONS.md).
+
+### Added
+
+- **VirGL server** (`libaethervirgl.so`): virglrenderer 1.3.0 with its vtest server, built for
+  Android against the system's OpenGL ES driver. Guest Mesa (`GALLIUM_DRIVER=virpipe`) sends its
+  OpenGL commands over a private Unix socket; the server runs them on the GPU in its own process.
+- **GPU device analysis** (`libaethergpuinfo.so`): SoC properties, GPU device nodes, vendor driver
+  files, EGL, OpenGL ES (vendor, renderer, version, extensions, render test), Vulkan (devices,
+  driver, extensions) and AHardwareBuffer. Included in the diagnostics report.
+- **Graphics setting** (desktop settings): Automatic / Hardware acceleration (VirGL) / Software
+  rendering (llvmpipe). If the VirGL server does not start, the session falls back to llvmpipe.
+- **Graphics self-test** (desktop tab): renders a test image in the guest with VirGL and with
+  llvmpipe, checks the pixels and measures the time. "Automatic" uses VirGL only after the
+  self-test proved correct rendering on a hardware driver that is faster than llvmpipe. A
+  renderer name alone never counts.
+
+### Not included
+
+- KWin compositing stays on llvmpipe (it needs a dma-buf importing EGL device); only OpenGL
+  clients are accelerated. No Vulkan in the guest (Venus/Zink are not usable, see ADR-044).
+
 ## [0.1.0-alpha.3] – 2026-12-18
 
 Test build: the real KDE Plasma 6 desktop. Tested on a Linux host under qemu-user only, **not on

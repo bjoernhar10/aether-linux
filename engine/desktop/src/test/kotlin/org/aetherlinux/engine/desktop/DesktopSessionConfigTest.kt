@@ -8,9 +8,9 @@ class DesktopSessionConfigTest {
     @Test
     fun `session_conf enthält geprüfte Werte`() {
         val conf = DesktopSession.sessionConfig(DisplayMode(1600, 1000, 1.5f), DesktopOptions(audio = true, keymap = "de"))
-        assertEquals("WIDTH=1600\nHEIGHT=1000\nDPI=144\nAUDIO=1\nKEYMAP=de\nFPS=30\nANIMATIONS=0\nSESSION=plasma\n", conf)
-        val fast = DesktopSession.sessionConfig(DisplayMode(800, 600, 1f), DesktopOptions(frameRate = 60, animations = true, session = DesktopSessionType.OPENBOX))
-        assertEquals(true, fast.endsWith("FPS=60\nANIMATIONS=1\nSESSION=openbox\n"))
+        assertEquals("WIDTH=1600\nHEIGHT=1000\nDPI=144\nAUDIO=1\nKEYMAP=de\nFPS=30\nANIMATIONS=0\nSESSION=plasma\nRENDER=software\n", conf)
+        val fast = DesktopSession.sessionConfig(DisplayMode(800, 600, 1f), DesktopOptions(frameRate = 60, animations = true, session = DesktopSessionType.OPENBOX, render = RenderBackend.VIRGL))
+        assertEquals(true, fast.endsWith("FPS=60\nANIMATIONS=1\nSESSION=openbox\nRENDER=virgl\n"))
     }
 
     @Test

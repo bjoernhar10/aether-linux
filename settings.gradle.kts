@@ -32,6 +32,7 @@ include(":runtime:api")
 include(":runtime:process")
 include(":runtime:proot")
 include(":runtime:nativeprobe")
+include(":runtime:gpu")
 include(":runtime:prootnative")
 include(":runtime:linux")
 

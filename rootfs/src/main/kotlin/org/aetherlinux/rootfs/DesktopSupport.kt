@@ -30,11 +30,11 @@ object DesktopSupport {
     val GUEST_SCRIPT: String by lazy { resource("aether-desktop.sh") }
 
     /**
-     * Quelltexte der Plasma-Hilfsprogramme (ADR-043), im Gast gebaut von
+     * Quelltexte der Hilfsprogramme (Plasma ADR-043, Grafik-Selbsttest ADR-044), im Gast gebaut von
      * `aether-desktop`: Gastpfad → Inhalt.
      */
     val PLASMA_SOURCES: Map<String, String> by lazy {
-        listOf("aether-udmabuf.c", "aether-plasma-bridge.c").associate { "usr/local/share/aether/${'$'}it" to resource(it) }
+        listOf("aether-udmabuf.c", "aether-plasma-bridge.c", "aether-gltest.c").associate { "usr/local/share/aether/${'$'}it" to resource(it) }
     }
 
     private fun resource(name: String): String {

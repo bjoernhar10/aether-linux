@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.aetherlinux.engine.desktop.DesktopSessionType
+import org.aetherlinux.engine.desktop.RenderBackend
 
 /** Wie Fingereingaben auf dem Desktop wirken. */
 enum class TouchMode {
@@ -21,6 +22,17 @@ enum class ResolutionLimit(val maxPixels: Long, val title: String) {
     NATIVE(Long.MAX_VALUE / 4, "Bildschirmauflösung"),
 }
 
+/**
+ * Grafikmodus der Linux-Anwendungen (ADR-044). Experimentelle Backends (Venus/Zink) gibt es
+ * nicht: Android stellt die nötigen Schnittstellen ohne Root nicht bereit.
+ */
+enum class GraphicsMode(val title: String) {
+    /** VirGL nur nach bestandenem Selbsttest, der es auch schneller als llvmpipe misst. */
+    AUTO("Automatisch"),
+    HARDWARE("Hardwarebeschleunigung (VirGL)"),
+    SOFTWARE("Software-Rendering (llvmpipe)"),
+}
+
 data class DesktopSettings(
     /** Skalierung der Linux-Oberfläche; null = aus der Pixeldichte. */
     val scale: Float? = null,
@@ -35,7 +47,19 @@ data class DesktopSettings(
     /** Animationen der KDE-Anwendungen (Software-Rendering: kostet CPU). */
     val animations: Boolean = false,
     val session: DesktopSessionType = DesktopSessionType.PLASMA,
+    val graphics: GraphicsMode = GraphicsMode.AUTO,
+    /** Letzter Grafik-Selbsttest: VirGL rendert korrekt auf der GPU und schneller als llvmpipe. */
+    val gpuValidated: Boolean = false,
+    /** Kurzbericht des letzten Selbsttests (null = nie gelaufen). */
+    val gpuSelfTest: String? = null,
 ) {
+    val renderBackend: RenderBackend
+        get() = when (graphics) {
+            GraphicsMode.SOFTWARE -> RenderBackend.SOFTWARE
+            GraphicsMode.HARDWARE -> RenderBackend.VIRGL
+            GraphicsMode.AUTO -> if (gpuValidated) RenderBackend.VIRGL else RenderBackend.SOFTWARE
+        }
+
     companion object {
         val SCALE_CHOICES = listOf(null, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
         val FRAME_RATE_CHOICES = listOf(15, 30, 60)
@@ -61,6 +85,9 @@ class DesktopSettingsStore(context: Context) {
             .putInt("frameRate", next.frameRate)
             .putBoolean("animations", next.animations)
             .putString("session", next.session.name)
+            .putString("graphics", next.graphics.name)
+            .putBoolean("gpuValidated", next.gpuValidated)
+            .putString("gpuSelfTest", next.gpuSelfTest)
             .apply()
     }
 
@@ -77,6 +104,9 @@ class DesktopSettingsStore(context: Context) {
                 .coerceIn(org.aetherlinux.engine.desktop.DesktopOptions.MIN_FRAME_RATE, org.aetherlinux.engine.desktop.DesktopOptions.MAX_FRAME_RATE),
             animations = prefs.getBoolean("animations", d.animations),
             session = enumOr(prefs.getString("session", null), d.session),
+            graphics = enumOr(prefs.getString("graphics", null), d.graphics),
+            gpuValidated = prefs.getBoolean("gpuValidated", d.gpuValidated),
+            gpuSelfTest = prefs.getString("gpuSelfTest", null),
         )
     }
 

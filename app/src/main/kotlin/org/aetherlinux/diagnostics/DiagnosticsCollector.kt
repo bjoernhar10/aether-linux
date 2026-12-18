@@ -49,6 +49,7 @@ class DiagnosticsCollector(
             add(section("Kompatibilitätsprüfung") { compatibility() })
             add(section("Instanzen") { instances() })
             add(section("Desktop-Diagnose (laufende Sitzung)") { desktop.diagnose() })
+            add(section("GPU (Geräteanalyse, VirGL-Server)") { desktop.gpuDiagnostics() })
             add(Section("Absturzberichte", crashReports()))
             add(Section("Fehler aus Hintergrundaufgaben (errors.log)", crashes.errors().lines().filter { it.isNotEmpty() }.takeLast(400)))
             add(section("Android-Log der App (logcat, nur eigener Prozess)") { logcat() })

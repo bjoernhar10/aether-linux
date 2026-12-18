@@ -44,6 +44,8 @@ import kotlinx.coroutines.launch
 import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.desktop.DesktopSettings
 import org.aetherlinux.desktop.DesktopSettingsStore
+import org.aetherlinux.desktop.GraphicsMode
+import org.aetherlinux.runtime.api.GuestUser
 import org.aetherlinux.desktop.ResolutionLimit
 import org.aetherlinux.desktop.TouchMode
 import org.aetherlinux.engine.desktop.DesktopCheck
@@ -115,13 +117,17 @@ fun DesktopScreen(
                 onInstall = onInstall,
                 launchRequest = launchRequest,
                 onLaunchHandled = onLaunchHandled,
+                defaultUser = linux::defaultUser,
                 onStart = { instance ->
                     val s = settingsStore.settings.value
                     manager.start(
                         instance.id,
                         linux.defaultUser(instance),
                         modeFor(widthPx, heightPx),
-                        DesktopOptions(audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations, session = s.session),
+                        DesktopOptions(
+                            audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations,
+                            session = s.session, render = s.renderBackend,
+                        ),
                     )
                 },
             )
@@ -217,6 +223,7 @@ private fun ControlPane(
     manager: DesktopManager,
     onInstall: (String, String) -> Unit,
     onStart: (Instance) -> Unit,
+    defaultUser: (Instance) -> GuestUser,
     launchRequest: String?,
     onLaunchHandled: () -> Unit,
 ) {
@@ -259,10 +266,10 @@ private fun ControlPane(
             when (settings.session) {
                 DesktopSessionType.PLASMA ->
                     "KDE Plasma 6: KWin (Wayland, mit Xwayland), Plasma-Shell mit Taskleiste, Startmenü, KRunner, " +
-                        "Systemeinstellungen, Dolphin, Konsole und Kate. Ohne GPU-Zugriff rendert KWin per Software (llvmpipe)."
+                        "Systemeinstellungen, Dolphin, Konsole und Kate. KWin rendert per Software (llvmpipe); OpenGL der Anwendungen je nach Grafikmodus."
                 DesktopSessionType.OPENBOX ->
                     "Einfache X11-Sitzung mit TigerVNC, Openbox und tint2 – kein KDE Plasma. KDE-Anwendungen laufen als " +
-                        "einzelne Programme. Software-Rendering (llvmpipe)."
+                        "einzelne Programme. OpenGL der Anwendungen je nach Grafikmodus."
             } + " Das Bild ist nur über einen privaten Unix-Socket der App erreichbar.",
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -296,7 +303,7 @@ private fun ControlPane(
                 if (c != null) {
                     Text(
                         if (c.hardwareAcceleration) "Render-Node gefunden (${c.renderNode}) – Hardwarebeschleunigung ist trotzdem nicht freigegeben (siehe Dokumentation)."
-                        else "Kein GPU-Zugriff (kein /dev/dri) – Software-Rendering.",
+                        else "Kein /dev/dri (unter Android ohne Root normal) – GPU nur über VirGL, siehe Grafik-Selbsttest.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (settings.audio && !c.audioInstalled) Text("Audio: es fehlen ${c.audioMissing.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
@@ -311,6 +318,12 @@ private fun ControlPane(
         }
 
         SettingsCard(settingsStore)
+
+        GraphicsSelfTestCard(
+            enabled = state == DesktopState.Stopped || state is DesktopState.Failed,
+            store = settingsStore,
+            run = { manager.graphicsSelfTest(target.id, defaultUser(target)) },
+        )
 
         AetherCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -345,6 +358,55 @@ private fun ControlPane(
     }
 }
 
+/**
+ * Grafik-Selbsttest (ADR-044): Geräteanalyse, VirGL-Server, Prüfbild im Gast mit VirGL und llvmpipe.
+ * Das Ergebnis steuert den Modus „Automatisch“.
+ */
+@Composable
+private fun GraphicsSelfTestCard(enabled: Boolean, store: DesktopSettingsStore, run: suspend () -> DesktopManager.GraphicsSelfTest) {
+    val scope = rememberCoroutineScope()
+    val settings by store.settings.collectAsStateWithLifecycle()
+    var running by remember { mutableStateOf(false) }
+    AetherCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Grafik-Selbsttest", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Prüft den GPU-Treiber von Android und rendert im Linux-Gast ein Prüfbild über VirGL und über llvmpipe. " +
+                    "Dauert einige Minuten (beim ersten Mal wird das Testprogramm gebaut).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (running) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.padding(2.dp))
+                    Text("Selbsttest läuft …")
+                }
+            }
+            settings.gpuSelfTest?.let {
+                Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(
+                enabled = enabled && !running,
+                onClick = {
+                    running = true
+                    scope.launch {
+                        val summary = try {
+                            val r = run()
+                            store.update { it.copy(gpuValidated = r.gl?.hardwareFaster == true, gpuSelfTest = r.lines.joinToString("\n")) }
+                            null
+                        } catch (e: Exception) {
+                            "Selbsttest fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}"
+                        } finally {
+                            running = false
+                        }
+                        if (summary != null) store.update { it.copy(gpuValidated = false, gpuSelfTest = summary) }
+                    }
+                },
+            ) { Text("Selbsttest starten") }
+            if (!enabled) Text("Nur bei beendeter Desktop-Sitzung möglich.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 @Composable
 private fun SettingsCard(store: DesktopSettingsStore) {
     AetherCard(Modifier.fillMaxWidth()) {
@@ -366,6 +428,23 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
                 FilterChip(selected = settings.session == t, onClick = { store.update { it.copy(session = t) } }, label = { Text(t.title) })
             }
         }
+        Text("Grafik (OpenGL der Linux-Anwendungen)", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GraphicsMode.entries.forEach { g ->
+                FilterChip(selected = settings.graphics == g, onClick = { store.update { it.copy(graphics = g) } }, label = { Text(g.title) })
+            }
+        }
+        Text(
+            when (settings.graphics) {
+                GraphicsMode.AUTO ->
+                    if (settings.gpuValidated) "Automatisch: VirGL (Selbsttest bestanden und schneller als llvmpipe)."
+                    else "Automatisch: Software-Rendering, bis der Grafik-Selbsttest VirGL auf der GPU nachweist (Bereich Desktop)."
+                GraphicsMode.HARDWARE -> "VirGL: Anwendungen rendern über den VirGL-Server der App mit dem GPU-Treiber von Android. " +
+                    "Startet der Server nicht, wird automatisch llvmpipe verwendet."
+                GraphicsMode.SOFTWARE -> "llvmpipe: Rendering auf der CPU (Rückfall bei Grafikfehlern)."
+            } + " Experimentelle Backends (Venus/Zink): nicht verfügbar – Android bietet die nötigen Schnittstellen ohne Root nicht.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         Text("Skalierung (DPI)", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DesktopSettings.SCALE_CHOICES.forEach { s ->
@@ -401,7 +480,7 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
             }
         }
         Text(
-            "Skalierung, Bildrate, Animationen, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
+            "Grafik, Skalierung, Bildrate, Animationen, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

@@ -11,8 +11,8 @@ android {
         applicationId = "org.aetherlinux"
         // versionCode steigt nur: Frühere Test-APKs hatten 2 (0.2.0-phase2); Android
         // installiert ein Update nur mit höherem versionCode.
-        versionCode = 5
-        versionName = "0.1.0-alpha.3"
+        versionCode = 6
+        versionName = "0.1.0-alpha.4"
     }
 
     buildTypes {
@@ -76,6 +76,7 @@ dependencies {
     implementation(project(":runtime:process"))
     implementation(project(":runtime:proot"))
     implementation(project(":runtime:nativeprobe"))
+    implementation(project(":runtime:gpu"))
     implementation(project(":runtime:prootnative"))
     implementation(project(":runtime:linux"))
     implementation(project(":engine:terminal-view"))

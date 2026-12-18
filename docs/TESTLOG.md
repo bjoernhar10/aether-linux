@@ -791,3 +791,26 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
 - Vollbuild `test lint assembleDebug`: grün; Lint unverändert bis auf die alte `UseKtx`-Stelle.
 - Nicht ausgeführt: alles auf dem Gerät; Skalierung ≠ 1 nur im Code (`native-resolution`, logische
   EIS-Koordinaten), nicht im Test; Touch über EIS; Leistung.
+
+### T-48 GPU: VirGL-Server, Geräteanalyse, Grafikmodus (0.1.0-alpha.4) – Host, nicht Zielgerät
+
+- Android-Build (NDK 30, CMake über Gradle `:runtime:gpu`): `libaethervirgl.so` (virglrenderer 1.3.0
+  + vtest + libepoxy, NEEDED nur liblog/libm/libdl/libc; EGL/GLES werden zur Laufzeit geladen) und
+  `libaethergpuinfo.so` sind in der APK. **Auf Android nicht ausgeführt.**
+- Host-Kette mit derselben `aether_egl.c` (Host-EGL Mesa llvmpipe, `EGL_PLATFORM=surfaceless`),
+  Gast Arch Linux ARM unter qemu-user, Mesa 26.3.2, `GALLIUM_DRIVER=virpipe`:
+  `eglinfo -B` → `virgl (LLVMPIPE (LLVM 20.1.2, 256 bits))`, GL 4.3, ES 3.2;
+  `glmark2 --validate` build/texture/phong „Validation Success“, refract „Unknown“.
+- `aether-desktop gltest` (Prüfbild 512×512, Pixelprüfung): VirGL ok (Pixel 255,128,64,255),
+  7,91 ms/Bild; llvmpipe im emulierten Gast ok, 6774 ms/Bild. Die Zeiten sagen nichts über eine GPU
+  (Host-llvmpipe nativ gegen Gast-llvmpipe unter qemu). `GlSelfTest` wertet das korrekt als „nicht
+  Hardware“ (Host-Renderer llvmpipe).
+- `app_gl_env`: RENDER=virgl mit Socket → virpipe; ohne Socket → llvmpipe mit Meldung; RENDER=software
+  → llvmpipe.
+- `glxinfo` mit virpipe: X-Fehler BadMatch bei `X_GetImage` (Mesa-Software-Winsys) – bekannte
+  Einschränkung.
+- `DesktopEndToEndTest` (Openbox a–e, Plasma f, Software-Rendering): 6/6 grün.
+- Vollbuild `test lintDebug assembleDebug`: grün; Lint ohne neue Befunde (übrige in Termux-Code bzw.
+  alt).
+- Nicht ausgeführt: alles auf dem Gerät (welche GPU, ob virgl auf dem Android-Treiber startet, Leistung,
+  Plasma-Shell mit VirGL); Venus/Zink nicht implementiert (ADR-044).
