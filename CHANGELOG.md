@@ -10,6 +10,31 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] – 2026-12-18
+
+Test build: reworked desktop viewer. Tested on a Linux host under qemu-user only, **not on an
+Android device**. Background: [ADR-045](docs/DECISIONS.md).
+
+### Added
+
+- **Viewer toolbar**: full screen, keyboard (on-screen keyboard, special-keys bar, Linux key
+  combinations such as Super, Alt+Tab, Alt+F4, Ctrl+Alt+T, Ctrl+Alt+Del), input mode (direct or
+  trackpad, mouse capture), resolution, zoom, graphics mode, audio, restart and stop. It can be
+  hidden in full screen.
+- **Special-keys bar**: sticky Ctrl/Alt/Super/Shift, Esc, Tab, arrows, Home/End/Page keys,
+  Insert/Delete, F1–F12, Print.
+- **Plasma session**: the resolution now follows the app window (rotation, split screen) without a
+  restart, and the clipboard is shared in both directions (via Klipper).
+- **Shared memory** between the Plasma bridge and the app: frames no longer pass through the socket.
+- Manual resolution (1280×800 to 2560×1600) and image quality (100/75/50 % render scale) in the
+  desktop settings.
+- Mouse capture (Android pointer capture) for relative mouse movement; Ctrl+Alt releases it.
+- Horizontal scrolling with two fingers; automatic reconnection after app switches.
+
+### Changed
+
+- Mouse movements are merged and delivered unbuffered for lower input latency.
+
 ## [0.1.0-alpha.4] – 2026-12-18
 
 Test build: GPU acceleration for Linux applications (proof of concept). Tested on a Linux host

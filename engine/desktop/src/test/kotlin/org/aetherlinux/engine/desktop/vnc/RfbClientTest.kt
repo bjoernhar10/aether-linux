@@ -73,8 +73,8 @@ class RfbClientTest {
         return encodings
     }
 
-    private fun connect(p: Pipe, rec: Recorder, password: String = "geheim12"): Pair<RfbClient, Thread> {
-        val client = RfbClient(p.clientIn, p.clientOut, password, rec)
+    private fun connect(p: Pipe, rec: Recorder, password: String = "geheim12", shm: java.io.File? = null): Pair<RfbClient, Thread> {
+        val client = RfbClient(p.clientIn, p.clientOut, password, rec, shmFile = shm)
         val ready = CountDownLatch(1)
         val t = thread {
             client.handshake()
@@ -82,6 +82,38 @@ class RfbClientTest {
             try { client.run() } catch (_: java.io.IOException) { }
         }
         return client to t.also { ready.await(5, TimeUnit.SECONDS) }
+    }
+
+    @Test
+    fun `Shared-Memory-Rechtecke lesen Pixel aus der gemeinsamen Datei`() {
+        val w = 1920
+        val h = 1200
+        val shm = java.io.File.createTempFile("fbshm", ".shm").apply { deleteOnExit() }
+        // Wie die Brücke: B,G,R,0xFF je Pixel (Little-Endian-ARGB), Zeilenlänge = Bildbreite
+        val bytes = ByteArray(w * h * 4)
+        for (i in 0 until w * h) {
+            bytes[i * 4] = (i and 0xFF).toByte(); bytes[i * 4 + 1] = 0x22; bytes[i * 4 + 2] = 0x33; bytes[i * 4 + 3] = 0xFF.toByte()
+        }
+        shm.writeBytes(bytes)
+        val p = Pipe()
+        val rec = Recorder()
+        var encodings: List<Int> = emptyList()
+        val server = thread { encodings = serverHandshake(p, "geheim12", w, h) }
+        val (client, _) = connect(p, rec, shm = shm)
+        server.join(5000)
+        assertEquals("size ${w}x$h", rec.next())
+        assertEquals(RfbClient.ENC_AETHER_SHM, encodings.first())
+        fun update(encoding: Int) = p.serverOut.apply {
+            writeByte(0); writeByte(0); writeShort(1)
+            writeShort(0); writeShort(0); writeShort(w); writeShort(h); writeInt(encoding)
+            if (encoding == RfbClient.ENC_RAW) write(bytes)
+            flush()
+        }
+        // Laufzeit wird hier nicht gemessen: die Pipe des Tests dominiert jede Zeitmessung
+        repeat(3) { update(RfbClient.ENC_AETHER_SHM); assertEquals("frame 0,0 ${w}x$h", rec.next()); p.server.skipBytes(10) }
+        assertEquals(0xFF332200.toInt() or 7, client.framebuffer.pixel(7, 0))
+        assertEquals(3L, client.shmRects)
+        client.close()
     }
 
     @Test

@@ -74,6 +74,11 @@ class DesktopManager(
 
     private val lock = Mutex()
     private var audio: AudioBridge? = null
+    private val audioLock = Any()
+
+    private val _audioMuted = MutableStateFlow(false)
+    /** Ton der laufenden Sitzung stummgeschaltet (die Audio-Brücke liest dann nicht). */
+    val audioMuted: StateFlow<Boolean> = _audioMuted.asStateFlow()
     @Volatile private var lastGpuReport: Pair<GpuReport?, List<String>>? = null
 
     init {
@@ -85,11 +90,13 @@ class DesktopManager(
                     DesktopState.Stopped, is DesktopState.Failed -> foreground.release(FOREGROUND_KEY)
                 }
                 val active = _active.value
-                if (s is DesktopState.Running && active != null && active.options.audio) {
-                    if (audio == null) audio = AudioBridge(active.session.audioFifo).also { it.start() }
-                } else if (s !is DesktopState.Running) {
-                    audio?.stop()
-                    audio = null
+                synchronized(audioLock) {
+                    if (s is DesktopState.Running && active != null && active.options.audio && !_audioMuted.value) {
+                        if (audio == null) audio = AudioBridge(active.session.audioFifo).also { it.start() }
+                    } else if (s !is DesktopState.Running) {
+                        audio?.stop()
+                        audio = null
+                    }
                 }
                 if (s == DesktopState.Stopped || s is DesktopState.Failed) {
                     // Unter dem Lock: ein gleichzeitiger (Neu-)Start hat den Server schon wieder gestartet.
@@ -239,6 +246,19 @@ class DesktopManager(
 
     private fun virglSocket(instanceId: String) = File(paths.displayDir(instanceId), VirglServer.SOCKET)
 
+    fun setAudioMuted(muted: Boolean) {
+        _audioMuted.value = muted
+        val active = _active.value
+        synchronized(audioLock) {
+            if (muted) {
+                audio?.stop()
+                audio = null
+            } else if (active != null && active.options.audio && active.session.state.value is DesktopState.Running && audio == null) {
+                audio = AudioBridge(active.session.audioFifo).also { it.start() }
+            }
+        }
+    }
+
     fun stop() {
         scope.launch { lock.withLock { _active.value?.session?.stop() } }
     }
@@ -248,14 +268,15 @@ class DesktopManager(
         lock.withLock { _active.value?.session?.stop() }
     }
 
-    fun restart(mode: DisplayMode) {
+    /** Neustart mit neuen Start-Einstellungen (Grafikmodus, Audio …). */
+    fun restartWith(mode: DisplayMode, options: DesktopOptions) {
+        val active = _active.value ?: return
         scope.launch {
-            lock.withLock {
-                val active = _active.value ?: return@withLock
-                active.session.restart(mode, active.options)
-            }
+            lock.withLock { active.session.stop() }
+            start(active.instanceId, active.user, mode, options)
         }
     }
+
 
     private companion object {
         const val FOREGROUND_KEY = "desktop"

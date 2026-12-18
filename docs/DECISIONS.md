@@ -918,3 +918,58 @@ Android-Builds (`libaethervirgl.so`, `libaethergpuinfo.so`) sind gebaut, aber ni
 **Offen:** Ergebnis auf dem Tablet (Geräteanalyse, Selbsttest, glmark2 VirGL gegen llvmpipe);
 Verhalten der Plasma-Shell mit VirGL; Venus erst prüfen, wenn die Analyse passende
 Vulkan-Erweiterungen zeigt. Falls die GPU nicht nutzbar ist, bleibt llvmpipe (nutzt bereits alle Kerne).
+
+## ADR-045 – Desktop-Viewer: Anzeige-Backends, Shared Memory, dynamische Auflösung und Zwischenablage für Plasma
+**Status:** angenommen (0.1.0-alpha.5); **auf dem Zielgerät nicht getestet**.
+
+**Kontext:** Der Viewer soll sich wie ein nativer Linux-Desktop bedienen lassen: geringe
+Eingabelatenz, effiziente Bildübertragung, Auflösung folgt dem Android-Fenster (Drehung,
+Split-Screen), Vollbild, Zwischenablage in beide Richtungen, alle Maustasten, QWERTZ, Linux-
+Tastenkürzel. Bis alpha.4 hatte die Plasma-Sitzung eine feste Auflösung ab Start und keine
+Zwischenablage; die Bilder liefen als Raw-Rechtecke durch den Unix-Socket.
+
+**Vergleich der Anzeige-Backends** (✓ geeignet, ~ eingeschränkt, ✗ nicht geeignet):
+
+| Backend | Plasma 6 (Wayland) | Openbox (X11) | Latenz/Kopien | Aufwand/Risiko | Entscheidung |
+|---|---|---|---|---|---|
+| TigerVNC Xvnc (bisher) | ✗ nur X11 | ✓ RandR-Größe, Zwischenablage, ZRLE/CopyRect | ~ Kodierung + Socket | vorhanden | **bleibt** Openbox-Backend und Rückfall |
+| Integrierter X11-Server (Ansatz Termux:X11) | ✗ KWin ist Wayland-Compositor | ✓ | ✓ direkt ins Surface | groß, zweiter Server | nicht umgesetzt: nützt Plasma nicht |
+| Lokale Unix-Sockets | ✓ | ✓ | ✓ kein TCP | vorhanden | **beibehalten** (`vnc.sock`, 0600, Passwort je Start) |
+| Shared Memory | ✓ eigene Brücke | ✗ Xvnc ohne Erweiterung | ✓ keine Pixel im Socket, keine Umrechnung | klein | **umgesetzt** für die Plasma-Brücke |
+| Wayland-Integration (App als Compositor, KWin geschachtelt) | ~ KWin-Wayland-Backend braucht EGL mit dma-buf-Import im App-Prozess | – | ✓ | sehr groß: libwayland-server für Android, Protokolle, Puffer-Import | bewertet, nicht umgesetzt |
+
+**Entscheidung:**
+- **Shared Memory (Plasma):** Der Client meldet die private Pseudo-Kodierung `0x41455301`. Die
+  Brücke legt dann ihren Vergleichspuffer als `fb.shm` (0600, `O_NOFOLLOW`) im privaten
+  Display-Verzeichnis an; Rechtecke mit dieser Kodierung tragen keine Pixel, der Client kopiert die
+  Zeilen per `MappedByteBuffer` (ARGB, Little-Endian) in seinen Bildpuffer. Die Brücke schreibt nur
+  nach einer Update-Anforderung, der Client liest vor der nächsten – keine weitere Synchronisation.
+  Ohne die Kodierung (fremder Client, Datei nicht anlegbar) bleibt Raw.
+- **Dynamische Auflösung (Plasma):** ExtendedDesktopSize/SetDesktopSize in der Brücke; die Größe
+  wird per `kscreen-doctor` als eigener Modus des virtuellen KWin-Ausgangs gesetzt (gerade Werte,
+  begrenzt), der vorige eigene Modus entfernt. KWin speichert Modi in `kwinoutputconfig.json`; das
+  Skript löscht die Datei vor jedem Start, damit die Startgröße aus der App gilt.
+- **Zwischenablage (Plasma):** RFB Extended Clipboard (UTF-8, zlib) ↔ Klipper über D-Bus
+  (`setClipboardContents`, `getClipboardContents`, Signal `clipboardHistoryUpdated`); Klipper hält die
+  Wayland-Zwischenablage. Wiederholungen werden unterdrückt. Android liest die Zwischenablage nur,
+  solange die App den Fokus hat (Android-Datenschutz); übertragen wird beim Fokuswechsel.
+- **Viewer:** Werkzeugleiste (Vollbild, Tastatur mit Kombinationen, Eingabemodus, Auflösung, Zoom,
+  Grafik, Audio, Neustart, Beenden; im Vollbild ausblendbar), Sondertastenleiste (Strg/Alt/Super/⇧
+  einrastend, F1–F12, Pfeile, Pos1/Ende/Bild, Einfg/Entf, Druck), manuelle Auflösung, Bildqualität
+  (100/75/50 % Renderauflösung), Bildrate, Mausfang (Pointer Capture, relative Bewegung wird in
+  absolute RFB-Koordinaten umgerechnet; Strg+Alt gibt frei), ungepufferte Zeigerereignisse,
+  Zusammenfassen von Mausbewegungen, horizontales Scrollen, automatische Wiederverbindung mit
+  Backoff (1–10 s) und beim Zurückkehren in die App.
+
+**Sicherheit:** `fb.shm` liegt im privaten Display-Verzeichnis (0700) und wird von der App nur
+lesend gemappt; ihre Größe wird vor dem Mappen geprüft. Ein Gastprogramm (gleiche UID, PRoot ist
+keine Sandbox, ADR-040) könnte die Datei während des Lesens kürzen und die Desktop-Ansicht der App
+zum Absturz bringen – kein Rechtegewinn, gleiche Lage wie beim Beenden der Sitzung.
+
+**Android-Grenzen:** Android und Launcher können Alt+Tab, Meta und einige Systemkürzel abfangen;
+dafür gibt es das Kombinationsmenü. Echte relative Mausereignisse gibt es im Gast nicht (EIS-Gerät
+ist absolut). Pointer Capture verlangt Fensterfokus.
+
+**Ergebnisse (Test-Host, nicht Gerät):** Kopie eines 1920×1200-Bildes aus dem gemappten Puffer
+1,0–1,3 ms gegen 2–6 ms für die Raw-Umrechnung derselben Pixel (Host-JVM x86-64, ohne die 9,2 MB
+Socketübertragung von Raw). Funktionsnachweise: TESTLOG T-49. Latenz auf dem Gerät **nicht gemessen**.

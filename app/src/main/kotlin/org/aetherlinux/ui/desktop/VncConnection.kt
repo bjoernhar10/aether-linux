@@ -16,6 +16,8 @@ class VncConnection(
     private val socket: File,
     private val password: String,
     private val listener: RfbClient.Listener,
+    /** Gemeinsamer Bildpuffer der Plasma-Brücke; Xvnc ignoriert die Kodierung. */
+    private val shmFile: java.io.File?,
     private val onState: (Status) -> Unit,
 ) {
     sealed interface Status {
@@ -39,7 +41,7 @@ class VncConnection(
             val s = LocalSocket(LocalSocket.SOCKET_STREAM)
             local = s
             s.connect(LocalSocketAddress(socket.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
-            val c = RfbClient(s.inputStream, s.outputStream, password, listener)
+            val c = RfbClient(s.inputStream, s.outputStream, password, listener, shmFile = shmFile)
             client = c
             if (closed) return
             c.handshake()

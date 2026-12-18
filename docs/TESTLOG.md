@@ -814,3 +814,25 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
   alt).
 - Nicht ausgeführt: alles auf dem Gerät (welche GPU, ob virgl auf dem Android-Treiber startet, Leistung,
   Plasma-Shell mit VirGL); Venus/Zink nicht implementiert (ADR-044).
+
+### T-49 Desktop-Viewer: Shared Memory, Plasma-Größenänderung und -Zwischenablage (0.1.0-alpha.5) – Host, nicht Zielgerät
+
+- `DesktopEndToEndTest` (Openbox a–e, Plasma f, echter App-RFB-Client, Gast unter qemu-user): 6/6 grün.
+  - Openbox wie bisher: Größenänderung 1280×800 → 1024×640, deutsche Tasten, Zwischenablage beide
+    Richtungen, Audio, 0 Restprozesse.
+  - Plasma: 4096 Farben, Konsole über KRunner, deutsche Tasten über EIS, **871 Shared-Memory-Rechtecke**
+    (Bilder ohne Pixel im Socket), Zwischenablage Android → Linux („Grüße aus Android – € 😀“ in
+    Klipper) und Linux → Android („Linux sagt: Größe €“ über Klipper), **Größenänderung 1280×800 →
+    1024×640 während der Sitzung** (kscreen-doctor, Brücke meldet neue Größe, Bild danach gezeichnet),
+    Abmeldung nach 13 s.
+- Gefundene und behobene Fehler: Klipper sendet `clipboardHistoryUpdated`, bevor
+  `getClipboardContents` den neuen Text liefert – die Brücke liest jetzt mehrmals nach und ignoriert nach
+  einer Übergabe aus Android abweichende (veraltete) Antworten, bis Klipper den übergebenen Text zeigt.
+  KWin speichert Laufzeitmodi in `kwinoutputconfig.json` – wird vor dem Start gelöscht. Im Test:
+  `dbus-send` ohne `--print-reply` ändert Klipper nicht; KRunner-Rangfolge der Testinstanz wird
+  zurückgesetzt.
+- `RfbClientTest`: Shared-Memory-Rechtecke ergeben dieselben Pixel; Kopie 1920×1200 aus dem gemappten
+  Puffer 1,0–1,3 ms gegen 2–6 ms Raw-Umrechnung (Host-JVM, Einzelmessung, ohne Socketübertragung).
+- Vollbuild `test lintDebug assembleDebug`: grün; Lint ohne neue Befunde in den geänderten Dateien.
+- Nicht ausgeführt: alles auf Android (Werkzeugleiste, Vollbild/Immersive, Mausfang, Touch, Drehen,
+  Split-Screen, Wiederverbindung nach App-Wechsel, Latenz); Ziehen & Ablegen nicht gesondert getestet.

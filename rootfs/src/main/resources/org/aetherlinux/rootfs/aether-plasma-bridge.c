@@ -11,13 +11,21 @@
  *            eingestellten Tastaturlayout zu.
  *   Zugang:  Unix-Socket 0600 im privaten Display-Verzeichnis + VNC-Passwort (wie Xvnc).
  *
+ *   Größe:   SetDesktopSize → kscreen-doctor (eigener Modus am virtuellen Ausgang); ändert KWin
+ *            die Größe, meldet die Brücke sie per ExtendedDesktopSize/DesktopSize (ADR-045).
+ *   Ablage:  Klipper (org.kde.klipper, D-Bus) ↔ RFB Extended Clipboard (UTF-8, zlib).
+ *   Bild per Shared Memory: kündigt der Client die Pseudo-Kodierung AETHER_SHM an, liegt das Bild
+ *            in fb.shm neben dem Socket (0600); Rechtecke kommen dann ohne Pixeldaten. Der Client
+ *            liest sie, bevor er das nächste Update anfordert; erst danach schreibt die Brücke.
+ *
  * Aufruf: aether-plasma-bridge SOCKET PASSWORTDATEI AUSGABE FPS SKALIERUNG
- * Ein Client zur Zeit. Zwischenablage und Größenänderung werden (noch) nicht unterstützt.
+ * Ein Client zur Zeit.
  */
 #define _GNU_SOURCE
 #define OPENSSL_API_COMPAT 0x10100000L /* DES nur für das VNC-Altverfahren */
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <libei.h>
 #include <openssl/des.h>
 #include <openssl/rand.h>
@@ -28,14 +36,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <systemd/sd-bus.h>
 #include <time.h>
 #include <unistd.h>
+#include <zlib.h>
 
 #define TILE 64
+#define ENC_DESKTOP_SIZE (-223)
+#define ENC_EXTENDED_DESKTOP_SIZE (-308)
+#define ENC_EXTENDED_CLIPBOARD ((int32_t) 0xC0A1E5CE)
+#define ENC_AETHER_SHM ((int32_t) 0x41455301) /* privat: Pixel liegen in fb.shm */
+#define CLIP_MAX (10u << 20)
+#define EXT_TEXT 1u
+#define EXT_CAPS (1u << 24)
+#define EXT_REQUEST (1u << 25)
+#define EXT_PEEK (1u << 26)
+#define EXT_NOTIFY (1u << 27)
+#define EXT_PROVIDE (1u << 28)
 #define BTN_LEFT 0x110
 #define BTN_RIGHT 0x111
 #define BTN_MIDDLE 0x112
@@ -293,9 +316,37 @@ struct client {
 	int fd;
 	int rshift, gshift, bshift, big_endian;
 	int want_update, incremental;
-	uint8_t *last; /* zuletzt gesendetes Bild im Client-Format */
+	uint8_t *last; /* zuletzt gesendetes Bild im Client-Format (bei SHM: die gemeinsame Datei) */
 	uint32_t width, height;
+	int eds, ds, ext_clip, shm;  /* vom Client angekündigte Kodierungen */
+	int announce_size;          /* (Extended)DesktopSize im nächsten Update senden */
+	char *clip_pending;         /* Linux-Text, auf dessen Anforderung (EXT_REQUEST) der Client wartet */
 };
+
+static char shm_path[PATH_MAX];
+static size_t shm_size;
+
+/* Bildpuffer: bei SHM die Datei fb.shm, sonst Heap. */
+static uint8_t *alloc_last(struct client *c)
+{
+	size_t size = (size_t) c->width * c->height * 4;
+	if (!c->shm) return calloc(1, size);
+	int fd = open(shm_path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0 || ftruncate(fd, (off_t) size) < 0) { if (fd >= 0) close(fd); c->shm = 0; return calloc(1, size); }
+	void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	close(fd);
+	if (p == MAP_FAILED) { c->shm = 0; return calloc(1, size); }
+	memset(p, 0, size);
+	shm_size = size;
+	return p;
+}
+
+static void free_last(struct client *c)
+{
+	if (!c->last) return;
+	if (c->shm) munmap(c->last, shm_size); else free(c->last);
+	c->last = NULL;
+}
 
 static int rfb_handshake(struct client *c, const uint8_t password[8], const struct frame *f)
 {
@@ -338,6 +389,8 @@ static void convert_row(const struct client *c, const uint8_t *src, uint32_t for
 		if (format >= 16 && format <= 18) { r = src[0]; g = src[1]; b = src[2]; } /* RGBX/RGBA8888 */
 		else { b = src[0]; g = src[1]; r = src[2]; }                               /* (A)RGB32, Little Endian */
 		uint32_t p = r << c->rshift | g << c->gshift | b << c->bshift;
+		/* Unbenutztes Byte = 0xFF: der Client übernimmt die Pixel dann unverändert als ARGB. */
+		if (c->rshift <= 16 && c->gshift <= 16 && c->bshift <= 16) p |= 0xFF000000u;
 		if (c->big_endian) { dst[0] = p >> 24; dst[1] = p >> 16; dst[2] = p >> 8; dst[3] = p; }
 		else { dst[0] = p; dst[1] = p >> 8; dst[2] = p >> 16; dst[3] = p >> 24; }
 	}
@@ -348,7 +401,7 @@ static int send_update(struct client *c, const struct frame *f, int full)
 {
 	uint32_t w = c->width < f->width ? c->width : f->width, h = c->height < f->height ? c->height : f->height;
 	size_t row = (size_t) c->width * 4;
-	if (!c->last) c->last = calloc((size_t) c->height, row);
+	if (!c->last) c->last = alloc_last(c);
 	if (!c->last) return -1;
 	uint32_t tiles_x = (w + TILE - 1) / TILE, tiles_y = (h + TILE - 1) / TILE;
 	uint8_t *changed = calloc((size_t) tiles_x * tiles_y, 1);
@@ -368,10 +421,21 @@ static int send_update(struct client *c, const struct frame *f, int full)
 		}
 	}
 	free(line);
-	if (count == 0) { free(changed); return 0; }
+	if (count == 0 && !c->announce_size) { free(changed); return 0; }
+	int sizes = c->announce_size && (c->eds || c->ds);
 	uint8_t head[4] = { 0, 0 };
-	put16(head + 2, (uint16_t) count);
+	put16(head + 2, (uint16_t) (count + sizes));
 	int r = write_full(c->fd, head, 4);
+	if (r == 0 && sizes) {
+		/* ExtendedDesktopSize: Grund 0 (Server), Status 0, ein Bildschirm (ID 0) */
+		uint8_t eds[12 + 4 + 16] = { 0 };
+		put16(eds + 4, (uint16_t) c->width); put16(eds + 6, (uint16_t) c->height);
+		put32(eds + 8, (uint32_t) (c->eds ? ENC_EXTENDED_DESKTOP_SIZE : ENC_DESKTOP_SIZE));
+		eds[12] = 1;
+		put16(eds + 16 + 8, (uint16_t) c->width); put16(eds + 16 + 10, (uint16_t) c->height);
+		r = write_full(c->fd, eds, c->eds ? sizeof(eds) : 12);
+	}
+	c->announce_size = 0;
 	for (uint32_t ty = 0; r == 0 && ty < tiles_y; ty++) {
 		for (uint32_t tx = 0; r == 0 && tx < tiles_x; tx++) {
 			if (!changed[ty * tiles_x + tx]) continue;
@@ -380,14 +444,203 @@ static int send_update(struct client *c, const struct frame *f, int full)
 			uint8_t rect[12];
 			put16(rect, (uint16_t) x0); put16(rect + 2, (uint16_t) y0);
 			put16(rect + 4, (uint16_t) tw); put16(rect + 6, (uint16_t) th);
-			put32(rect + 8, 0); /* Raw */
+			put32(rect + 8, c->shm ? (uint32_t) ENC_AETHER_SHM : 0); /* SHM oder Raw */
 			r = write_full(c->fd, rect, 12);
-			for (uint32_t y = y0; r == 0 && y < y0 + th; y++)
+			for (uint32_t y = y0; r == 0 && !c->shm && y < y0 + th; y++)
 				r = write_full(c->fd, c->last + (size_t) y * row + x0 * 4, (size_t) tw * 4);
 		}
 	}
 	free(changed);
 	return r == 0 ? count : -1;
+}
+
+/* ---- Größenänderung über kscreen-doctor --------------------------------------------- */
+
+static const char *resize_output;
+static uint32_t pending_w, pending_h, mode_w, mode_h;
+static pid_t resize_pid;
+
+static void resize_request(uint32_t w, uint32_t h)
+{
+	if (w < 320 || h < 240 || w > 8192 || h > 8192) return;
+	pending_w = w & ~1u; pending_h = h & ~1u; /* gerade Größen */
+}
+
+/* Startet kscreen-doctor, wenn eine Größe ansteht und kein Lauf mehr aktiv ist. */
+static void resize_run(void)
+{
+	if (!pending_w || (resize_pid > 0 && kill(resize_pid, 0) == 0)) return;
+	uint32_t w = pending_w, h = pending_h;
+	pending_w = pending_h = 0;
+	if (w == mode_w && h == mode_h) return;
+	const char *xdg = getenv("XDG_RUNTIME_DIR");
+	char display[64] = "";
+	DIR *d = xdg ? opendir(xdg) : NULL;
+	for (struct dirent *e; d && (e = readdir(d)) != NULL;)
+		if (!strncmp(e->d_name, "wayland-", 8) && !strchr(e->d_name, '.') && strlen(e->d_name) < sizeof(display)) {
+			strcpy(display, e->d_name);
+			break;
+		}
+	if (d) closedir(d);
+	if (!display[0]) { logf_("Größenänderung: kein Wayland-Socket"); return; }
+	char cmd[512];
+	/* Neuen Modus anlegen und wählen; den vorigen eigenen Modus wieder entfernen. */
+	int n = snprintf(cmd, sizeof(cmd),
+		"kscreen-doctor output.%1$s.addCustomMode.%2$u.%3$u.60000.full >/dev/null 2>&1; "
+		"kscreen-doctor output.%1$s.mode.%2$ux%3$u@60",
+		resize_output, w, h);
+	if (mode_w && n > 0 && (size_t) n < sizeof(cmd))
+		snprintf(cmd + n, sizeof(cmd) - (size_t) n, " && kscreen-doctor output.%s.removeCustomMode.%u.%u.60000 >/dev/null 2>&1",
+			 resize_output, mode_w, mode_h);
+	pid_t pid = fork();
+	if (pid == 0) {
+		setenv("QT_QPA_PLATFORM", "wayland", 1);
+		setenv("WAYLAND_DISPLAY", display, 1);
+		execl("/bin/sh", "sh", "-c", cmd, (char *) NULL);
+		_exit(127);
+	}
+	if (pid > 0) { resize_pid = pid; mode_w = w; mode_h = h; logf_("Größe %ux%u angefordert", w, h); }
+}
+
+/* ---- Zwischenablage: Klipper ↔ Extended Clipboard ------------------------------------ */
+
+static sd_bus *clip_bus;
+static char *clip_last; /* zuletzt synchronisierter Text (gegen Ping-Pong) */
+static int clip_expecting; /* an Klipper gegeben, dort noch nicht gelesen: abweichende Antworten sind veraltet */
+
+static void clip_remember(const char *text)
+{
+	free(clip_last);
+	clip_last = strdup(text);
+}
+
+static void clip_to_klipper(const char *text)
+{
+	if (clip_last && !strcmp(clip_last, text)) return;
+	clip_remember(text);
+	clip_expecting = 1;
+	logf_("Zwischenablage: Client → Klipper (%zu Bytes)", strlen(text));
+	sd_bus_error error = SD_BUS_ERROR_NULL;
+	if (sd_bus_call_method(clip_bus, "org.kde.klipper", "/klipper", "org.kde.klipper.klipper", "setClipboardContents",
+			       &error, NULL, "s", text) < 0)
+		logf_("Klipper: %s", error.message ? error.message : "nicht erreichbar");
+	sd_bus_error_free(&error);
+}
+
+static void clip_from_latin1(const uint8_t *data, uint32_t size)
+{
+	char *utf8 = malloc((size_t) size * 2 + 1), *o = utf8;
+	if (!utf8) return;
+	for (uint32_t i = 0; i < size; i++) {
+		if (data[i] < 0x80) *o++ = (char) data[i];
+		else { *o++ = (char) (0xC0 | data[i] >> 6); *o++ = (char) (0x80 | (data[i] & 0x3F)); }
+	}
+	*o = 0;
+	clip_to_klipper(utf8);
+	free(utf8);
+}
+
+static int clip_write_ext(struct client *c, uint32_t flags, const uint8_t *body, uint32_t len)
+{
+	uint8_t head[12] = { 3 };
+	put32(head + 4, (uint32_t) -(int32_t) (4 + len));
+	put32(head + 8, flags);
+	if (write_full(c->fd, head, 12) < 0) return -1;
+	return len ? write_full(c->fd, body, len) : 0;
+}
+
+static void clip_send_caps(struct client *c)
+{
+	uint8_t limit[4];
+	put32(limit, CLIP_MAX);
+	clip_write_ext(c, EXT_CAPS | EXT_TEXT | EXT_REQUEST | EXT_PEEK | EXT_NOTIFY | EXT_PROVIDE, limit, 4);
+}
+
+static void clip_ext_message(struct client *c, const uint8_t *data, uint32_t size)
+{
+	if (size < 4) return;
+	uint32_t flags = get32(data);
+	if (flags & EXT_CAPS) return;
+	if ((flags & EXT_NOTIFY) && (flags & EXT_TEXT)) { clip_write_ext(c, EXT_REQUEST | EXT_TEXT, NULL, 0); return; }
+	if ((flags & EXT_REQUEST) && (flags & EXT_TEXT) && c->clip_pending) {
+		/* Antwort: zlib( u32 Länge + Text mit CRLF und NUL ) */
+		size_t n = strlen(c->clip_pending);
+		uint8_t *raw = malloc(4 + n * 2 + 1);
+		if (!raw) return;
+		size_t k = 4;
+		for (size_t i = 0; i < n; i++) {
+			if (c->clip_pending[i] == '\n' && (i == 0 || c->clip_pending[i - 1] != '\r')) raw[k++] = '\r';
+			raw[k++] = (uint8_t) c->clip_pending[i];
+		}
+		raw[k++] = 0;
+		put32(raw, (uint32_t) (k - 4));
+		uLongf zlen = compressBound(k);
+		uint8_t *z = malloc(zlen);
+		if (z && compress(z, &zlen, raw, k) == Z_OK) clip_write_ext(c, EXT_PROVIDE | EXT_TEXT, z, (uint32_t) zlen);
+		free(z);
+		free(raw);
+		return;
+	}
+	if ((flags & EXT_PEEK)) { clip_write_ext(c, EXT_NOTIFY | (c->clip_pending ? EXT_TEXT : 0), NULL, 0); return; }
+	if ((flags & EXT_PROVIDE) && (flags & EXT_TEXT)) {
+		uint8_t *out = malloc(CLIP_MAX + 8);
+		if (!out) return;
+		z_stream zs = { .next_in = (Bytef *) data + 4, .avail_in = size - 4, .next_out = out, .avail_out = CLIP_MAX + 4 };
+		if (inflateInit(&zs) == Z_OK) {
+			int zr = inflate(&zs, Z_FINISH);
+			uint32_t got = (uint32_t) zs.total_out;
+			inflateEnd(&zs);
+			if ((zr == Z_STREAM_END || zr == Z_OK || zr == Z_BUF_ERROR) && got >= 4) {
+				uint32_t len = get32(out);
+				if (len > got - 4) len = got - 4;
+				char *text = (char *) out + 4, *w = text;
+				for (uint32_t i = 0; i < len && text[i]; i++) if (text[i] != '\r') *w++ = text[i];
+				*w = 0;
+				clip_to_klipper(text);
+			}
+		}
+		free(out);
+	}
+}
+
+/* Klipper meldet eine neue Linux-Zwischenablage. Das Signal kommt vor dem neuen Eintrag
+ * (getClipboardContents liefert dann noch den alten Text), daher kurz danach mehrmals nachsehen. */
+static struct client *clip_client;
+static uint64_t clip_due;
+static int clip_tries;
+
+static int clip_changed(sd_bus_message *m, void *userdata, sd_bus_error *ret)
+{
+	(void) m; (void) userdata; (void) ret;
+	clip_due = now_ms() + 150;
+	clip_tries = 6;
+	return 0;
+}
+
+static void clip_poll(void)
+{
+	struct client *c = clip_client;
+	if (!clip_due || now_ms() < clip_due) return;
+	clip_due = --clip_tries > 0 ? now_ms() + 300 : 0;
+	sd_bus_message *reply = NULL;
+	const char *text = NULL;
+	if (c && c->ext_clip &&
+	    sd_bus_call_method(clip_bus, "org.kde.klipper", "/klipper", "org.kde.klipper.klipper", "getClipboardContents",
+			       NULL, &reply, "") >= 0 && sd_bus_message_read(reply, "s", &text) >= 0 && text && text[0] &&
+	    strlen(text) <= CLIP_MAX) {
+		if (clip_last && !strcmp(clip_last, text)) {
+			clip_expecting = 0;
+		} else if (!clip_expecting) {
+			clip_remember(text);
+			free(c->clip_pending);
+			c->clip_pending = strdup(text);
+			clip_write_ext(c, EXT_NOTIFY | EXT_TEXT, NULL, 0);
+			logf_("Zwischenablage: Klipper → Client (%zu Bytes)", strlen(text));
+			clip_due = 0;
+		}
+	}
+	sd_bus_message_unref(reply);
+	if (!clip_due) clip_expecting = 0;
 }
 
 /* Liest eine Client-Nachricht; -1 bei Trennung oder Protokollfehler. */
@@ -401,12 +654,24 @@ static int rfb_message(struct client *c, struct input *in)
 		if (buf[3] != 32 || !buf[6]) { logf_("nicht unterstütztes Pixelformat (bpp %u)", buf[3]); return -1; }
 		c->big_endian = buf[5] != 0;
 		c->rshift = buf[13]; c->gshift = buf[14]; c->bshift = buf[15];
-		free(c->last); c->last = NULL;
+		free_last(c);
+		c->incremental = 0;
 		return 0;
-	case 2: { /* SetEncodings: es wird immer Raw gesendet */
+	case 2: { /* SetEncodings: Bild immer Raw oder SHM; Pseudo-Kodierungen merken */
 		if (read_full(c->fd, buf, 3) < 0) return -1;
 		uint16_t n = get16(buf + 1);
-		for (uint16_t i = 0; i < n; i++) if (read_full(c->fd, buf, 4) < 0) return -1;
+		int shm = 0;
+		for (uint16_t i = 0; i < n; i++) {
+			if (read_full(c->fd, buf, 4) < 0) return -1;
+			int32_t e = (int32_t) get32(buf);
+			if (e == ENC_EXTENDED_DESKTOP_SIZE) c->eds = 1;
+			else if (e == ENC_DESKTOP_SIZE) c->ds = 1;
+			else if (e == ENC_EXTENDED_CLIPBOARD) c->ext_clip = 1;
+			else if (e == ENC_AETHER_SHM) shm = shm_path[0] != 0;
+		}
+		if (shm != c->shm) { free_last(c); c->shm = shm; c->incremental = 0; }
+		c->announce_size = c->eds || c->ds;
+		if (c->ext_clip) clip_send_caps(c);
 		return 0;
 	}
 	case 3: /* FramebufferUpdateRequest */
@@ -422,21 +687,22 @@ static int rfb_message(struct client *c, struct input *in)
 		if (read_full(c->fd, buf, 5) < 0) return -1;
 		pointer_event(in, buf[0], get16(buf + 1), get16(buf + 3));
 		return 1;
-	case 6: { /* ClientCutText: (noch) nicht weitergegeben, nur lesen */
+	case 6: { /* ClientCutText */
 		if (read_full(c->fd, buf, 7) < 0) return -1;
 		int32_t len = (int32_t) get32(buf + 3);
-		uint32_t left = len < 0 ? (uint32_t) -len : (uint32_t) len;
-		if (left > (10u << 20)) return -1;
-		while (left > 0) {
-			uint32_t n = left > sizeof(buf) ? sizeof(buf) : left;
-			if (read_full(c->fd, buf, n) < 0) return -1;
-			left -= n;
-		}
+		uint32_t size = len < 0 ? (uint32_t) -len : (uint32_t) len;
+		if (size > CLIP_MAX + 64) return -1;
+		uint8_t *data = malloc(size + 1);
+		if (!data || read_full(c->fd, data, size) < 0) { free(data); return -1; }
+		data[size] = 0;
+		if (len >= 0) clip_from_latin1(data, size); else clip_ext_message(c, data, size);
+		free(data);
 		return 0;
 	}
-	case 251: { /* SetDesktopSize: Größe ist fest (Neustart der Sitzung bei neuer Auflösung) */
+	case 251: { /* SetDesktopSize → kscreen-doctor (asynchron) */
 		if (read_full(c->fd, buf, 7) < 0) return -1;
 		for (uint8_t i = 0; i < buf[5]; i++) if (read_full(c->fd, buf + 8, 16) < 0) return -1;
+		resize_request(get16(buf + 1), get16(buf + 3));
 		return 0;
 	}
 	default:
@@ -469,16 +735,31 @@ int main(int argc, char **argv)
 	const char *socket_path = argv[1], *output = argv[3];
 	int fps = atoi(argv[4]);
 	if (fps < 1 || fps > 60) fps = 15;
+	resize_output = output;
+	for (const char *q = output; *q; q++)
+		if (!((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z') || (*q >= '0' && *q <= '9') || *q == '-')) {
+			logf_("ungültiger Ausgabename");
+			return 64;
+		}
+	const char *slash = strrchr(socket_path, '/');
+	if (slash && (size_t) (slash - socket_path) + 8 < sizeof(shm_path))
+		snprintf(shm_path, sizeof(shm_path), "%.*s/fb.shm", (int) (slash - socket_path), socket_path);
 	double scale = atof(argv[5]);
 	if (!(scale >= 1.0 && scale <= 4.0)) scale = 1.0;
 	int native = scale != 1.0;
 	signal(SIGPIPE, SIG_IGN);
+	signal(SIGCHLD, SIG_IGN); /* kscreen-doctor-Läufe ohne Zombies */
 
 	uint8_t password[8];
 	if (load_password(argv[2], password) < 0) { logf_("Passwortdatei nicht lesbar"); return 2; }
 	sd_bus *bus = NULL;
 	int r = sd_bus_open_user(&bus);
 	if (r < 0) { logf_("Sitzungsbus: %s", strerror(-r)); return 3; }
+	clip_bus = bus;
+	/* Ohne Absenderfilter: das Signal kommt vom eindeutigen Busnamen; Pfad, Schnittstelle und Name genügen */
+	if (sd_bus_match_signal(bus, NULL, NULL, "/klipper", "org.kde.klipper.klipper", "clipboardHistoryUpdated",
+				clip_changed, NULL) < 0)
+		logf_("Zwischenablage: Klipper-Signal nicht abonniert");
 
 	struct frame frame = { 0 };
 	for (int i = 0; (r = capture(bus, output, native, &frame)) < 0; i++) {
@@ -498,12 +779,19 @@ int main(int argc, char **argv)
 		if (rfb_handshake(&c, password, &frame) < 0) { logf_("Anmeldung abgelehnt"); close(c.fd); continue; }
 		uint64_t interval = min_interval, next = 0;
 		int quiet = 0;
+		clip_client = &c;
 		for (;;) {
 			uint64_t now = now_ms();
 			int timeout = c.want_update ? (int) (next > now ? next - now : 0) : -1;
-			struct pollfd p[2] = { { .fd = c.fd, .events = POLLIN }, { .fd = in.ei ? ei_get_fd(in.ei) : -1, .events = POLLIN } };
-			if (poll(p, 2, timeout) < 0 && errno != EINTR) break;
+			if (pending_w && (timeout < 0 || timeout > 200)) timeout = 200; /* laufende Größenänderung abwarten */
+			if (clip_due && (timeout < 0 || timeout > 150)) timeout = 150;
+			struct pollfd p[3] = { { .fd = c.fd, .events = POLLIN }, { .fd = in.ei ? ei_get_fd(in.ei) : -1, .events = POLLIN },
+					       { .fd = sd_bus_get_fd(bus), .events = (short) sd_bus_get_events(bus) } };
+			if (poll(p, 3, timeout) < 0 && errno != EINTR) break;
 			if (p[1].revents & POLLIN) handle_ei(&in);
+			while (sd_bus_process(bus, NULL) > 0) {}
+			resize_run();
+			clip_poll();
 			if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
 				int m = rfb_message(&c, &in);
 				if (m < 0) break;
@@ -512,13 +800,22 @@ int main(int argc, char **argv)
 			}
 			if (!c.want_update || now_ms() < next) continue;
 			if (capture(bus, output, native, &frame) < 0) { next = now_ms() + 1000; continue; }
+			if (frame.width != c.width || frame.height != c.height) {
+				/* KWin hat die Größe geändert: neuen Puffer, Größe melden, alles senden */
+				free_last(&c);
+				c.width = frame.width; c.height = frame.height;
+				c.announce_size = 1; c.incremental = 0;
+				logf_("neue Größe %ux%u", c.width, c.height);
+			}
 			int sent = send_update(&c, &frame, !c.incremental);
 			if (sent < 0) break;
 			if (sent > 0) { c.want_update = 0; c.incremental = 1; quiet = 0; interval = min_interval; }
 			else if (++quiet > 8 && interval < max_interval) interval *= 2; /* ruhig: seltener abfragen */
 			next = now_ms() + interval;
 		}
-		free(c.last);
+		clip_client = NULL;
+		free_last(&c);
+		free(c.clip_pending);
 		close(c.fd);
 		logf_("Client getrennt");
 	}

@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.aetherlinux.engine.desktop.DesktopOptions
 import org.aetherlinux.engine.desktop.DesktopSessionType
 import org.aetherlinux.engine.desktop.RenderBackend
 
@@ -20,6 +21,16 @@ enum class ResolutionLimit(val maxPixels: Long, val title: String) {
     LOW(1280L * 800L, "Niedrig (bis 1280×800)"),
     MEDIUM(1920L * 1200L, "Mittel (bis 1920×1200)"),
     NATIVE(Long.MAX_VALUE / 4, "Bildschirmauflösung"),
+}
+
+/**
+ * Bildqualität (ADR-045): Anteil der Fensterauflösung, in dem der Desktop gerendert und übertragen
+ * wird, und Glättung beim Hochskalieren. Weniger Pixel sparen Rendern, Bildabgriff und Kopien.
+ */
+enum class ImageQuality(val title: String, val renderScale: Float, val smooth: Boolean) {
+    HIGH("Hoch", 1f, true),
+    BALANCED("Ausgewogen (75 %)", 0.75f, true),
+    FAST("Schnell (50 %)", 0.5f, false),
 }
 
 /**
@@ -52,7 +63,17 @@ data class DesktopSettings(
     val gpuValidated: Boolean = false,
     /** Kurzbericht des letzten Selbsttests (null = nie gelaufen). */
     val gpuSelfTest: String? = null,
+    /** Feste Desktop-Auflösung (Breite × Höhe); null = folgt dem Fenster. */
+    val manualResolution: Pair<Int, Int>? = null,
+    val quality: ImageQuality = ImageQuality.HIGH,
+    /** Leiste mit Esc, Tab, Strg, Alt, Super, Pfeilen und F-Tasten unter dem Desktop. */
+    val specialKeys: Boolean = false,
 ) {
+    /** Einstellungen, die beim Start der Sitzung gelten. */
+    fun options() = DesktopOptions(
+        audio = audio, keymap = keymap, frameRate = frameRate, animations = animations, session = session, render = renderBackend,
+    )
+
     val renderBackend: RenderBackend
         get() = when (graphics) {
             GraphicsMode.SOFTWARE -> RenderBackend.SOFTWARE
@@ -63,6 +84,14 @@ data class DesktopSettings(
     companion object {
         val SCALE_CHOICES = listOf(null, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
         val FRAME_RATE_CHOICES = listOf(15, 30, 60)
+        val RESOLUTION_CHOICES = listOf(1280 to 800, 1600 to 1000, 1920 to 1200, 2560 to 1600)
+
+        fun parseResolution(text: String?): Pair<Int, Int>? {
+            val m = Regex("(\\d{3,4})x(\\d{3,4})").matchEntire(text ?: return null) ?: return null
+            val w = m.groupValues[1].toInt()
+            val h = m.groupValues[2].toInt()
+            return if (w in 320..8192 && h in 240..8192 && w % 2 == 0 && h % 2 == 0) w to h else null
+        }
     }
 }
 
@@ -88,6 +117,9 @@ class DesktopSettingsStore(context: Context) {
             .putString("graphics", next.graphics.name)
             .putBoolean("gpuValidated", next.gpuValidated)
             .putString("gpuSelfTest", next.gpuSelfTest)
+            .putString("manualResolution", next.manualResolution?.let { "${it.first}x${it.second}" })
+            .putString("quality", next.quality.name)
+            .putBoolean("specialKeys", next.specialKeys)
             .apply()
     }
 
@@ -107,6 +139,9 @@ class DesktopSettingsStore(context: Context) {
             graphics = enumOr(prefs.getString("graphics", null), d.graphics),
             gpuValidated = prefs.getBoolean("gpuValidated", d.gpuValidated),
             gpuSelfTest = prefs.getString("gpuSelfTest", null),
+            manualResolution = DesktopSettings.parseResolution(prefs.getString("manualResolution", null)),
+            quality = enumOr(prefs.getString("quality", null), d.quality),
+            specialKeys = prefs.getBoolean("specialKeys", d.specialKeys),
         )
     }
 

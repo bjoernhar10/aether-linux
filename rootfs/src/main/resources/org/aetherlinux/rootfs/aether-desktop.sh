@@ -70,7 +70,7 @@ REQUIRED=(Xvnc xauth mcookie setxkbmap xrdb xsetroot dbus-run-session openbox ti
 AUDIO_TOOLS=(pulseaudio pactl)
 PLASMA_REQUIRED=(dbus-run-session dbus-send kwin_wayland_wrapper startplasma-wayland plasmashell Xwayland
     kwriteconfig6 plasma-apply-lookandfeel kded6 dolphin konsole kate systemsettings cc pkg-config)
-PLASMA_LIBS=(libei-1.0 libsystemd libcrypto)
+PLASMA_LIBS=(libei-1.0 libsystemd libcrypto zlib)
 SHARE_DIR=/usr/local/share/aether
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/aether-desktop"
 
@@ -254,7 +254,7 @@ build_plasma_helpers() {
     mkdir -p "$CACHE_DIR" && chmod 700 "$CACHE_DIR" || return 1
     UDMABUF_SHIM=$(build_helper aether-udmabuf libaether-udmabuf.so -shared -fPIC -ldl) || return 1
     PLASMA_BRIDGE=$(build_helper aether-plasma-bridge aether-plasma-bridge \
-        "$(pkg-config --cflags --libs libei-1.0 libsystemd libcrypto)") || return 1
+        "$(pkg-config --cflags --libs libei-1.0 libsystemd libcrypto zlib)") || return 1
 }
 
 kw() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"; }
@@ -445,6 +445,9 @@ plasma() {
     rm -f "$D/ready" "$D/stop" "$D/vnc.sock" "$D/session.pid" "$STATE_DIR/env" "$STATE_DIR/xauthority"
     write_defaults
     write_plasma_defaults
+    # Größenänderungen zur Laufzeit (eigene Modi, ADR-045) speichert KWin hier; sonst gälte beim
+    # nächsten Start die alte Größe statt der aus session.conf.
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/kwinoutputconfig.json"
     build_plasma_helpers || { log "Hilfsprogramme für Plasma nicht gebaut (siehe session.log)"; exit 4; }
 
     export XDG_RUNTIME_DIR="$D/xdg"

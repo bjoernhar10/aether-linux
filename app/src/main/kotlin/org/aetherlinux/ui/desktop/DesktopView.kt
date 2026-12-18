@@ -29,6 +29,7 @@ import org.aetherlinux.desktop.TouchMode
 import org.aetherlinux.engine.desktop.Viewport
 import org.aetherlinux.engine.desktop.vnc.Framebuffer
 import org.aetherlinux.engine.desktop.vnc.KeyTranslator
+import org.aetherlinux.engine.desktop.vnc.Keysyms
 import org.aetherlinux.engine.desktop.vnc.RfbClient
 import org.aetherlinux.engine.desktop.vnc.ScrollAccumulator
 
@@ -48,6 +49,9 @@ import org.aetherlinux.engine.desktop.vnc.ScrollAccumulator
  * - Zwischenablage in beide Richtungen (UTF-8 über Extended Clipboard).
  * - Dynamische Auflösung: Größenänderungen der Ansicht werden (verzögert)
  *   als SetDesktopSize an den Server gemeldet.
+ * - Geringe Latenz (ADR-045): ungepufferte Eingabe, Zeigerbewegungen werden zusammengefasst,
+ *   solange noch eine gesendet wird; Bild der Plasma-Brücke über Shared Memory.
+ * - Maus fangen ([mouseCapture]): Pointer Capture, relative Bewegungen; Strg+Alt gibt frei.
  */
 @SuppressLint("ViewConstructor")
 class DesktopView(context: Context) : View(context) {
@@ -59,6 +63,27 @@ class DesktopView(context: Context) : View(context) {
     var desiredSize: (widthPx: Int, heightPx: Int) -> Pair<Int, Int>? = { _, _ -> null }
 
     var touchMode: TouchMode = TouchMode.DIRECT
+
+    /** Bild beim Skalieren glätten (Einstellung Bildqualität). */
+    var smoothScaling: Boolean = true
+        set(value) { field = value; invalidate() }
+
+    /** Maus fangen: relative Bewegungen ohne Android-Zeiger (Pointer Capture). */
+    var mouseCapture: Boolean = false
+        set(value) {
+            field = value
+            updateCapture()
+        }
+
+    /** Pointer Capture wurde vom System beendet (z. B. Fokusverlust, Strg+Alt). */
+    var onCaptureLost: () -> Unit = {}
+
+    /** Eingerastete Sondertasten der Sondertastenleiste (Keysyms). */
+    private val stickyModifiers = LinkedHashSet<Int>()
+    var onStickyChanged: (Set<Int>) -> Unit = {}
+
+    /** Desktop-Größe hat sich geändert (Main-Thread). */
+    var onFrameSize: (Int, Int) -> Unit = { _, _ -> }
 
     private var connection: VncConnection? = null
     @Volatile private var client: RfbClient? = null
@@ -94,7 +119,7 @@ class DesktopView(context: Context) : View(context) {
 
     fun connect(socket: File, password: String) {
         disconnect()
-        val conn = VncConnection(socket, password, rfbListener) { status ->
+        val conn = VncConnection(socket, password, rfbListener, File(socket.parentFile, SHM_FILE)) { status ->
             post {
                 when (status) {
                     is VncConnection.Status.Connected -> {
@@ -102,6 +127,8 @@ class DesktopView(context: Context) : View(context) {
                         framebuffer = status.client.framebuffer
                         pushClipboard()
                         scheduleResize()
+                        updateCapture()
+                        if (Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
                     }
                     is VncConnection.Status.Disconnected -> {
                         client = null
@@ -127,6 +154,7 @@ class DesktopView(context: Context) : View(context) {
             post {
                 framebuffer = client?.framebuffer ?: framebuffer
                 viewport = null
+                onFrameSize(width, height)
                 invalidate()
             }
         }
@@ -190,7 +218,7 @@ class DesktopView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(v.left, v.top)
         canvas.scale(v.scale, v.scale)
-        paint.isFilterBitmap = v.scale != 1f
+        paint.isFilterBitmap = smoothScaling && v.scale != 1f
         canvas.drawBitmap(bmp, 0f, 0f, paint)
         cursor?.let { canvas.drawBitmap(it, (pointerX - cursorHotX).toFloat(), (pointerY - cursorHotY).toFloat(), paint) }
         canvas.restore()
@@ -206,6 +234,19 @@ class DesktopView(context: Context) : View(context) {
     fun resetZoom() {
         viewport = null
         invalidate()
+    }
+
+    /** Zoomstufe um die Bildmitte (1 = eingepasst); bei 1:1 entspricht ein Desktop-Pixel einem Bildpunkt. */
+    fun setZoom(zoom: Float) {
+        val v = currentViewport() ?: return
+        viewport = v.zoomed(zoom / v.zoom, width / 2f, height / 2f)
+        invalidate()
+    }
+
+    /** Zoom, bei dem ein Desktop-Pixel genau ein Bildschirmpixel ist (≥ 1). */
+    fun pixelExactZoom(): Float {
+        val v = currentViewport() ?: return 1f
+        return (v.zoom / v.scale).coerceAtLeast(1f)
     }
 
     // ---- Dynamische Auflösung ---------------------------------------------------------------
@@ -234,12 +275,28 @@ class DesktopView(context: Context) : View(context) {
 
     // ---- Zeiger ---------------------------------------------------------------------------
 
+    private val pointerLock = Any()
+    /** Noch nicht gesendetes Zeigerereignis [Tasten, x, y]; Bewegungen ohne Tastenwechsel werden darin zusammengefasst. */
+    private var queuedPointer: IntArray? = null
+
     private fun sendPointer() {
         val c = client ?: return
-        val x = pointerX
-        val y = pointerY
-        val b = buttons
-        send { c.sendPointer(b, x, y) }
+        val event = intArrayOf(buttons, pointerX, pointerY)
+        synchronized(pointerLock) {
+            val queued = queuedPointer
+            if (queued != null && queued[0] == event[0]) {
+                queued[1] = event[1]; queued[2] = event[2]
+            } else {
+                queuedPointer = event
+                send {
+                    val e = synchronized(pointerLock) {
+                        if (queuedPointer === event) queuedPointer = null
+                        event.copyOf()
+                    }
+                    c.sendPointer(e[0], e[1], e[2])
+                }
+            }
+        }
         if (cursor != null) invalidate()
     }
 
@@ -331,7 +388,9 @@ class DesktopView(context: Context) : View(context) {
     private var lastFocusX = 0f
     private var lastFocusY = 0f
     private var multiStartY = 0f
+    private var multiStartX = 0f
     private val touchScroll = ScrollAccumulator()
+    private val touchScrollX = ScrollAccumulator()
 
     private val longPress = Runnable {
         longPressed = true
@@ -379,7 +438,9 @@ class DesktopView(context: Context) : View(context) {
                     lastSpan = startSpan
                     lastFocusX = focusX(event); lastFocusY = focusY(event)
                     multiStartY = lastFocusY
+                    multiStartX = lastFocusX
                     touchScroll.reset()
+                    touchScrollX.reset()
                 }
             }
             MotionEvent.ACTION_MOVE -> if (multiTouch) twoFingerMove(event) else oneFingerMove(event)
@@ -450,11 +511,12 @@ class DesktopView(context: Context) : View(context) {
             invalidate()
         } else {
             val dy = fy - lastFocusY
-            if (abs(fy - multiStartY) > touchSlop || multiMoved) {
+            val dx = fx - lastFocusX
+            if (abs(fy - multiStartY) > touchSlop || abs(fx - multiStartX) > touchSlop || multiMoved) {
                 multiMoved = true
                 if (touchMode == TouchMode.DIRECT) moveTo(fx, fy)
-                // Finger nach unten = Inhalt nach unten = Rad hoch (natürliches Scrollen)
-                wheel(touchScroll.add(dy / scrollStep), 0)
+                // Finger nach unten/rechts = Inhalt folgt = Rad hoch/links (natürliches Scrollen)
+                wheel(touchScroll.add(dy / scrollStep), touchScrollX.add(dx / scrollStep))
             }
         }
         lastSpan = s
@@ -525,6 +587,13 @@ class DesktopView(context: Context) : View(context) {
     fun handleKey(event: KeyEvent): Boolean {
         val c = client ?: return false
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_HOME) return false
+        // Strg+Alt gibt eine gefangene Maus frei (wie bei virtuellen Maschinen).
+        if (mouseCapture && event.action == KeyEvent.ACTION_DOWN && event.isCtrlPressed && event.isAltPressed &&
+            event.keyCode in CAPTURE_RELEASE_KEYS
+        ) {
+            mouseCapture = false
+            onCaptureLost()
+        }
         val result = when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 val raw = event.getUnicodeChar(characterMeta(event.metaState))
@@ -535,7 +604,40 @@ class DesktopView(context: Context) : View(context) {
             else -> null
         } ?: return false
         sendKeys(c, result)
+        if (event.action == KeyEvent.ACTION_UP && result.isNotEmpty() && Keysyms.modifier(event.keyCode) == null) releaseSticky()
         return true
+    }
+
+    // ---- Sondertastenleiste und Tastenkombinationen ---------------------------------------
+
+    /** Einzelne Taste (Keysym) drücken und loslassen; eingerastete Sondertasten gelten mit. */
+    fun pressKey(keysym: Int) {
+        val c = client ?: return
+        sendKeys(c, listOf(KeyTranslator.Key(keysym, true), KeyTranslator.Key(keysym, false)))
+        releaseSticky()
+    }
+
+    /** Sondertaste (Strg, Alt, Super, Umschalt) einrasten bzw. lösen. */
+    fun toggleModifier(keysym: Int) {
+        val c = client ?: return
+        val down = stickyModifiers.add(keysym)
+        if (!down) stickyModifiers.remove(keysym)
+        sendKeys(c, listOf(KeyTranslator.Key(keysym, down)))
+        onStickyChanged(stickyModifiers.toSet())
+    }
+
+    /** Tastenkombination: alle Tasten nacheinander drücken, in umgekehrter Reihenfolge loslassen. */
+    fun sendCombo(vararg keysyms: Int) {
+        val c = client ?: return
+        sendKeys(c, keysyms.map { KeyTranslator.Key(it, true) } + keysyms.reversed().map { KeyTranslator.Key(it, false) })
+    }
+
+    private fun releaseSticky() {
+        val c = client ?: return
+        if (stickyModifiers.isEmpty()) return
+        sendKeys(c, stickyModifiers.map { KeyTranslator.Key(it, false) })
+        stickyModifiers.clear()
+        onStickyChanged(emptySet())
     }
 
     /** Metazustand für die Zeichenermittlung: Strg/Meta/linkes Alt entfernen, AltGr behalten. */
@@ -553,6 +655,7 @@ class DesktopView(context: Context) : View(context) {
 
     private fun releaseInput() {
         val c = client ?: return
+        releaseSticky()
         val released = keys.releaseAll()
         val hadButtons = buttons != 0
         buttons = 0
@@ -571,6 +674,45 @@ class DesktopView(context: Context) : View(context) {
         super.onWindowFocusChanged(hasWindowFocus)
         // Android erlaubt das Lesen der Zwischenablage nur mit Fokus (ab Android 10).
         if (hasWindowFocus) pushClipboard() else releaseInput()
+        updateCapture()
+    }
+
+    // ---- Maus fangen (Pointer Capture) ------------------------------------------------------
+
+    private fun updateCapture() {
+        if (mouseCapture && client != null && hasWindowFocus()) {
+            if (!hasPointerCapture()) { requestFocus(); requestPointerCapture() }
+        } else if (hasPointerCapture()) {
+            releasePointerCapture()
+        }
+    }
+
+    override fun onPointerCaptureChange(hasCapture: Boolean) {
+        super.onPointerCaptureChange(hasCapture)
+        if (!hasCapture && mouseCapture && !hasWindowFocus()) return // wird bei Fokus erneut angefordert
+        if (!hasCapture && mouseCapture) onCaptureLost()
+    }
+
+    /** Relative Mausbewegungen: Zeiger im Desktop verschieben (Geschwindigkeit wie am Bildschirm). */
+    override fun onCapturedPointerEvent(event: MotionEvent): Boolean {
+        val c = client ?: return false
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) return false
+        val v = currentViewport() ?: return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_SCROLL ->
+                wheel(wheelY.add(event.getAxisValue(MotionEvent.AXIS_VSCROLL)), wheelX.add(-event.getAxisValue(MotionEvent.AXIS_HSCROLL)))
+            else -> {
+                var dx = event.x
+                var dy = event.y
+                for (i in 0 until event.historySize) { dx += event.getHistoricalX(i); dy += event.getHistoricalY(i) }
+                pointerX = (pointerX + dx / v.scale).toInt().coerceIn(0, v.frameWidth - 1)
+                pointerY = (pointerY + dy / v.scale).toInt().coerceIn(0, v.frameHeight - 1)
+                buttons = mouseButtons(event)
+                followPointer()
+                sendPointer()
+            }
+        }
+        return c === client
     }
 
     // ---- Bildschirmtastatur -----------------------------------------------------------------
@@ -584,6 +726,7 @@ class DesktopView(context: Context) : View(context) {
         return object : BaseInputConnection(this, false) {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
                 client?.let { sendKeys(it, keys.type(text.toString())) }
+                releaseSticky()
                 return true
             }
 
@@ -676,5 +819,9 @@ class DesktopView(context: Context) : View(context) {
         const val RESIZE_DELAY_MS = 400L
         const val TRACKPAD_SPEED = 1.5f
         const val PINCH_THRESHOLD = 0.12f
+        const val SHM_FILE = "fb.shm"
+        val CAPTURE_RELEASE_KEYS = setOf(
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        )
     }
 }

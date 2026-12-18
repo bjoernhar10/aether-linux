@@ -7,9 +7,14 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteOrder
+import java.nio.IntBuffer
+import java.nio.channels.FileChannel
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
@@ -19,7 +24,9 @@ import java.util.zip.Inflater
  * Unterstützt: VNC-Authentifizierung und „None“, Raw, CopyRect, ZRLE,
  * DesktopSize/ExtendedDesktopSize (dynamische Auflösung über SetDesktopSize),
  * LastRect, Cursor (lokal gezeichneter Zeiger), Zwischenablage klassisch
- * (Latin-1) und als „Extended Clipboard“ (UTF-8).
+ * (Latin-1) und als „Extended Clipboard“ (UTF-8), mit [shmFile] die private
+ * Shared-Memory-Kodierung der Plasma-Brücke (ADR-045): Pixel liegen in einer
+ * gemeinsamen Datei, über den Socket kommen nur die Rechtecke.
  *
  * Ablauf: [handshake] auf einem Hintergrund-Thread, danach [run] (blockiert
  * bis zur Trennung). Senden ([sendKey], [sendPointer] …) ist threadsicher.
@@ -29,8 +36,17 @@ class RfbClient(
     output: OutputStream,
     private val password: String?,
     private val listener: Listener,
-    private val encodings: List<Int> = DEFAULT_ENCODINGS,
+    encodings: List<Int> = DEFAULT_ENCODINGS,
+    /** Gemeinsamer Bildpuffer der Plasma-Brücke (`fb.shm` neben dem Socket); null = nur Socket. */
+    private val shmFile: File? = null,
 ) : Closeable {
+    private val encodings = if (shmFile != null) listOf(ENC_AETHER_SHM) + encodings else encodings
+    private var shm: IntBuffer? = null
+    private var shmBytes = 0L
+
+    /** Rechtecke, die über Shared Memory kamen (Diagnose, Tests). */
+    @Volatile var shmRects = 0L
+        private set
 
     interface Listener {
         fun onFramebufferResized(width: Int, height: Int) {}
@@ -208,9 +224,10 @@ class RfbClient(
             val w = inp.readUnsignedShort()
             val h = inp.readUnsignedShort()
             val encoding = inp.readInt()
-            if (encoding == ENC_RAW || encoding == ENC_COPYRECT || encoding == ENC_ZRLE) checkBounds(x, y, w, h)
+            if (encoding == ENC_RAW || encoding == ENC_COPYRECT || encoding == ENC_ZRLE || encoding == ENC_AETHER_SHM) checkBounds(x, y, w, h)
             when (encoding) {
                 ENC_RAW -> { readRaw(x, y, w, h); dirty = Rect(x, y, w, h).union(dirty) }
+                ENC_AETHER_SHM -> { readShm(x, y, w, h); dirty = Rect(x, y, w, h).union(dirty) }
                 ENC_COPYRECT -> {
                     val sx = inp.readUnsignedShort()
                     val sy = inp.readUnsignedShort()
@@ -280,6 +297,33 @@ class RfbClient(
                 }
             }
         }
+    }
+
+    /**
+     * Pixel aus dem gemeinsamen Puffer (Zeilenlänge = Bildbreite, ARGB als Little-Endian-Int).
+     * Die Brücke schreibt erst wieder, nachdem dieses Update gelesen und ein neues angefordert ist.
+     */
+    private fun readShm(x: Int, y: Int, w: Int, h: Int) {
+        val file = shmFile ?: throw IOException("Shared-Memory-Rechteck ohne Puffer")
+        val fb = framebuffer
+        val need = fb.width.toLong() * fb.height * 4
+        var buf = shm
+        if (buf == null || shmBytes != need) {
+            if (file.length() < need) throw IOException("Shared-Memory-Puffer zu klein: ${file.length()} < $need")
+            buf = RandomAccessFile(file, "r").use { raf ->
+                raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, need).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+            }
+            shm = buf
+            shmBytes = need
+        }
+        synchronized(fb.lock) {
+            for (row in y until y + h) {
+                val o = row * fb.width + x
+                buf.position(o)
+                buf.get(fb.pixels, o, w)
+            }
+        }
+        shmRects++
     }
 
     private fun readCursor(hotX: Int, hotY: Int, w: Int, h: Int) {
@@ -493,6 +537,8 @@ class RfbClient(
         const val ENC_LAST_RECT = -224
         const val ENC_EXTENDED_DESKTOP_SIZE = -308
         const val ENC_EXTENDED_CLIPBOARD = 0xC0A1E5CE.toInt()
+        /** Private Kodierung von aether-plasma-bridge: Pixel liegen in `fb.shm` (ADR-045). */
+        const val ENC_AETHER_SHM = 0x41455301
 
         /**
          * Über einen lokalen Unix-Socket ist Bandbreite kein Engpass: Raw kostet am

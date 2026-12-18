@@ -153,12 +153,20 @@ inside the app (mode 0600), with a new random password for every start.
 - **Mouse and keyboard**: work as on a PC; the German QWERTZ layout is supported.
 - **Touch**: choose direct touch or trackpad mode. Long press or two-finger tap = right click,
   two fingers = scroll, pinch = zoom.
-- **Resolution**: follows the app window, with DPI scaling. In the Plasma session the size is set
-  when the session starts; after rotating the tablet or resizing the window, restart the session. The upper limit and frame rate
+- **Toolbar** (top): full screen, keyboard (on-screen keyboard, special-keys bar, key
+  combinations such as Alt+Tab or Ctrl+Alt+Del that Android would otherwise intercept), input mode
+  (direct touch or trackpad, mouse capture), resolution, zoom, graphics mode, audio, restart and
+  stop. In full screen, "Ausblenden" hides it; the small arrow at the top brings it back.
+- **Mouse capture**: the pointer stays inside the desktop and moves relatively, as on a PC.
+  Ctrl+Alt releases it.
+- **Resolution**: follows the app window, with DPI scaling, also after rotating the tablet or in
+  split screen (both sessions). You can also pick a fixed resolution, and lower the image quality
+  (75 % or 50 % render scale) to save performance. The upper limit and frame rate
   depend on the performance profile ("Einstellungen" → "Leistung"): Battery Saver (1280×800, 15 fps),
   Balanced (default, 1920×1200, 30 fps), Performance (screen resolution, 60 fps). The actual
   savings on a device have not been measured yet.
-- **Clipboard** is shared in both directions in the Openbox session only. **Audio** can be forwarded to Android
+- **Clipboard** is shared in both directions (text). Android lets the app read its clipboard only
+  while the app is in the foreground, so copy in Android first, then switch to Aether Linux. **Audio** can be forwarded to Android
   (PulseAudio → app); enable it in the desktop settings.
 - **Stopping**: "Desktop beenden" first asks Plasma to log out, then ends all desktop processes
   after a few seconds. Save your work before stopping.

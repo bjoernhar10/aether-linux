@@ -265,6 +265,71 @@ object AetherIcons {
         moveTo(12f, 17f); lineTo(12.01f, 17f)
     }
 
+    /** Vollbild: vier Ecken nach außen. */
+    val Fullscreen = icon("Fullscreen") {
+        moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f)
+        moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
+        moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f)
+        moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
+    }
+
+    /** Vollbild beenden: vier Ecken nach innen. */
+    val FullscreenExit = icon("FullscreenExit") {
+        moveTo(9f, 4f); lineTo(9f, 9f); lineTo(4f, 9f)
+        moveTo(15f, 4f); lineTo(15f, 9f); lineTo(20f, 9f)
+        moveTo(15f, 20f); lineTo(15f, 15f); lineTo(20f, 15f)
+        moveTo(9f, 20f); lineTo(9f, 15f); lineTo(4f, 15f)
+    }
+
+    /** Eingabemodus: Maus. */
+    val Mouse = icon("Mouse") {
+        roundRect(6.5f, 3f, 11f, 18f, 5.5f)
+        moveTo(12f, 7f); lineTo(12f, 10f)
+    }
+
+    /** Auflösung: Rahmen mit Größenpfeil. */
+    val Resolution = icon("Resolution") {
+        roundRect(3f, 5f, 18f, 14f, 2f)
+        moveTo(8f, 15f); lineTo(16f, 9f)
+        moveTo(12.5f, 9f); lineTo(16f, 9f); lineTo(16f, 12.5f)
+    }
+
+    /** Zoom: Lupe mit Plus. */
+    val Zoom = icon("Zoom") {
+        moveTo(17f, 10.5f)
+        arcTo(6.5f, 6.5f, 0f, true, true, 4f, 10.5f)
+        arcTo(6.5f, 6.5f, 0f, true, true, 17f, 10.5f)
+        moveTo(15.2f, 15.2f); lineTo(20.5f, 20.5f)
+        moveTo(10.5f, 8f); lineTo(10.5f, 13f); moveTo(8f, 10.5f); lineTo(13f, 10.5f)
+    }
+
+    /** Grafikmodus: Chip. */
+    val Gpu = icon("Gpu") {
+        roundRect(6f, 6f, 12f, 12f, 1.5f)
+        roundRect(9.5f, 9.5f, 5f, 5f, 0.8f)
+        moveTo(9f, 3f); lineTo(9f, 6f); moveTo(15f, 3f); lineTo(15f, 6f)
+        moveTo(9f, 18f); lineTo(9f, 21f); moveTo(15f, 18f); lineTo(15f, 21f)
+        moveTo(3f, 9f); lineTo(6f, 9f); moveTo(3f, 15f); lineTo(6f, 15f)
+        moveTo(18f, 9f); lineTo(21f, 9f); moveTo(18f, 15f); lineTo(21f, 15f)
+    }
+
+    /** Audio: Lautsprecher mit Schallwellen. */
+    val Speaker = icon("Speaker") {
+        moveTo(4f, 9.5f); lineTo(7.5f, 9.5f); lineTo(12f, 5.5f); lineTo(12f, 18.5f); lineTo(7.5f, 14.5f); lineTo(4f, 14.5f); close()
+        moveTo(15.5f, 9f); curveTo(16.8f, 10.5f, 16.8f, 13.5f, 15.5f, 15f)
+        moveTo(18f, 6.5f); curveTo(20.8f, 9.5f, 20.8f, 14.5f, 18f, 17.5f)
+    }
+
+    /** Audio stumm: Lautsprecher mit Kreuz. */
+    val SpeakerOff = icon("SpeakerOff") {
+        moveTo(4f, 9.5f); lineTo(7.5f, 9.5f); lineTo(12f, 5.5f); lineTo(12f, 18.5f); lineTo(7.5f, 14.5f); lineTo(4f, 14.5f); close()
+        moveTo(15.5f, 9.5f); lineTo(20.5f, 14.5f); moveTo(20.5f, 9.5f); lineTo(15.5f, 14.5f)
+    }
+
+    /** Leiste ausblenden / einblenden. */
+    val ChevronUp = icon("ChevronUp") { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) }
+    val ChevronDown = icon("ChevronDown") { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }
+
     private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             path(

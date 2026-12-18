@@ -160,14 +160,17 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
 - **Openbox session** (fallback, not Plasma): TigerVNC (Xvnc), Openbox and tint2 with the same
   KDE applications (ADR-030..032).
 - **Display and input**:
-  - full screen; the resolution follows the window, with DPI scaling
+  - toolbar with full screen, keyboard combinations, input mode, resolution, zoom, graphics,
+    audio, restart and stop; a special-keys bar (sticky modifiers, F1–F12)
+  - full screen; the resolution follows the window (rotation, split screen), with DPI scaling,
+    or a fixed resolution; adjustable image quality
+  - mouse capture for relative mouse movement; Plasma frames are passed via shared memory
   - touch, either direct or as a trackpad: long press or two-finger tap for right click,
     two-finger scroll, zoom
   - mouse and touchpad, physical keyboard with German QWERTZ
   - shared clipboard and an optional audio bridge (PulseAudio → app)
 - **Local only**: no TCP port, only a Unix socket with a random password per start.
-- **Not available**: Discover (PackageKit/Flatpak), hardware acceleration (no `/dev/dri`), shared
-  clipboard and window-following resolution in the Plasma session.
+- **Not available**: Discover (PackageKit/Flatpak), hardware acceleration through `/dev/dri`.
 
 ### Performance profiles
 

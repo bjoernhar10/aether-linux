@@ -115,6 +115,20 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E26 | Wie E25 mit *Grafik: Software-Rendering* | Renderer llvmpipe; Punktzahl zum Vergleich |
 | E27 | Mit Hardwarebeschleunigung 10 min Plasma bedienen (Startmenü, Dolphin, Kate, Systemeinstellungen) | Keine Grafikfehler oder Abstürze; sonst „Software-Rendering“ wählen und Diagnose schicken |
 
+### Desktop-Viewer (0.1.0-alpha.5, ADR-045)
+
+| Nr. | Schritt | Erwartet |
+|---|---|---|
+| E28 | Plasma läuft; Tablet drehen, dann App im Split-Screen neben einer anderen App | Desktop passt sich jeweils ohne Neustart an (Auflösung in der Leiste ändert sich), keine Verzerrung |
+| E29 | Leiste → Auflösung → 1920×1200, dann „An Fenster anpassen“ | Desktop wechselt auf 1920×1200 und zurück |
+| E30 | Leiste → Vollbild, „Ausblenden“, Pfeil oben antippen | Systemleisten weg, Leiste ein-/ausblendbar |
+| E31 | Text in Android kopieren, zur App wechseln, in Kate einfügen; in Kate Text kopieren, in einer Android-App einfügen (auch mit äöüß€) | Beide Richtungen, Umlaute korrekt |
+| E32 | Leiste → Eingabe → „Maus fangen“; Maus bewegen, Strg+Alt drücken | Zeiger bleibt im Desktop und bewegt sich relativ; Strg+Alt gibt ihn frei |
+| E33 | Mausrad und horizontales Scrollen (Touchpad oder Kippen des Rads) in Dolphin; Mittelklick; Datei per Ziehen in einen Ordner | Funktioniert wie am PC |
+| E34 | Leiste → Tastatur → Alt+Tab, Alt+F4, Strg+Alt+T; Sondertastenleiste: Strg einrasten, dann C | Wirkt im Desktop |
+| E35 | Zu einer anderen App wechseln, 2 min warten, zurück | Bild erscheint wieder ohne Fehlermeldung (automatische Wiederverbindung) |
+| E36 | *Einstellungen → Desktop → Bildqualität: Schnell (50 %)*, Desktop neu starten; Bedienung mit Hoch vergleichen | Unschärfer, Bedienung spürbar flüssiger? – Eindruck notieren |
+
 ## F – Maus, Touchpad, Touch
 
 | Nr. | Schritt | Erwartet |

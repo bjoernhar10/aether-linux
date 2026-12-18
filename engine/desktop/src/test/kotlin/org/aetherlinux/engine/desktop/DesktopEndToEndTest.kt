@@ -83,10 +83,13 @@ class DesktopEndToEndTest {
         }
     }
 
-    private fun connect(password: String?): Connection {
+    private fun connect(password: String?, shm: Boolean = false): Connection {
         val channel = SocketChannel.open(UnixDomainSocketAddress.of(session.socketFile.toPath()))
         val events = Events()
-        val client = RfbClient(Channels.newInputStream(channel), Channels.newOutputStream(channel), password, events)
+        val client = RfbClient(
+            Channels.newInputStream(channel), Channels.newOutputStream(channel), password, events,
+            shmFile = if (shm) File(session.displayDirectory, "fb.shm") else null,
+        )
         client.handshake()
         thread(isDaemon = true, name = "rfb") {
             try { client.run() } catch (_: IOException) { }
@@ -313,12 +316,15 @@ class DesktopEndToEndTest {
     /** KDE Plasma 6 (ADR-043) über denselben RFB-Client wie die App: Bild, KRunner, Konsole, Tastatur, Stopp. */
     @Test
     fun f_plasmaSessionRunsWithAppClient() {
+        // KRunner sortiert nach gelernter Nutzung; ein früher gestartetes Systemeinstellungsmodul landete
+        // vor „Konsole“. Nutzungsdaten der Testinstanz verwerfen, damit Enter Konsole startet.
+        guestFile("home/aether/.local/share/kactivitymanagerd").deleteRecursively()
         runBlocking {
             session.start(DisplayMode(1280, 800, 1f), DesktopOptions(session = DesktopSessionType.PLASMA))
             withTimeout(10.minutes) { session.state.first { it is DesktopState.Running || it is DesktopState.Failed } }
         }
         assertTrue("Plasma-Start: ${session.state.value}", session.state.value is DesktopState.Running)
-        val c = connect(session.password)
+        val c = connect(session.password, shm = true)
         try {
             assertEquals(1280, c.client.framebuffer.width)
             val colors = awaitColors(c, 50, 600)
@@ -349,6 +355,43 @@ class DesktopEndToEndTest {
             screenshot(c, "plasma-3-konsole.png")
             log("- Plasma-Tastatur (Keysyms über EIS): erwartet „$text“, im Gast „${keyFile.readTextOrNull()}“")
             assertEquals(text, keyFile.readTextOrNull())
+
+            // Bild über Shared Memory (ADR-045)
+            log("- Shared-Memory-Rechtecke: ${c.client.shmRects}")
+            assertTrue("keine Shared-Memory-Rechtecke", c.client.shmRects > 0)
+
+            // Zwischenablage Android → Linux (Klipper)
+            val toLinux = "Grüße aus Android – € 😀"
+            c.client.sendClipboard(toLinux)
+            Thread.sleep(5000)
+            type(c, "dbus-send --session --print-reply=literal --dest=org.kde.klipper /klipper org.kde.klipper.klipper.getClipboardContents > /tmp/aether-plasma-clip.txt\n")
+            val clipFile = guestFile("tmp/aether-plasma-clip.txt")
+            val end3 = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < end3 && clipFile.readTextOrNull()?.trim() != toLinux) Thread.sleep(1000)
+            log("- Plasma-Zwischenablage Android → Linux: „${clipFile.readTextOrNull()?.trim()}“")
+            assertEquals(toLinux, clipFile.readTextOrNull()?.trim())
+
+            // Zwischenablage Linux → Android
+            c.events.queue.clear()
+            // Ohne --print-reply übernimmt Klipper den Text nicht (auf dem Test-Host beobachtet)
+            type(c, "dbus-send --session --print-reply --dest=org.kde.klipper /klipper org.kde.klipper.klipper.setClipboardContents string:'Linux sagt: Größe €'; echo rc=$? > /tmp/aether-plasma-set.txt\n")
+            val clip = c.events.await("clip ", 120)
+            if (clip == null) {
+                type(c, "dbus-send --session --print-reply=literal --dest=org.kde.klipper /klipper org.kde.klipper.klipper.getClipboardContents > /tmp/aether-plasma-clip2.txt\n")
+                Thread.sleep(20_000)
+            }
+            log("- Plasma-Zwischenablage Linux → Android: ${clip ?: "nichts empfangen (dbus-send: ${guestFile("tmp/aether-plasma-set.txt").readTextOrNull()?.trim()}, Klipper: ${guestFile("tmp/aether-plasma-clip2.txt").readTextOrNull()?.trim()})"}")
+            assertEquals("clip Linux sagt: Größe €", clip)
+
+            // Dynamische Auflösung: SetDesktopSize → kscreen-doctor → KWin-Modus
+            assertTrue("Brücke bietet keine Größenänderung an", c.client.desktopResizeSupported)
+            c.client.requestDesktopSize(1024, 640)
+            val resized = c.events.await("size 1024x640", 240)
+            log("- Plasma-Größenänderung 1280×800 → 1024×640: ${resized ?: "nicht erfolgt"}")
+            assertEquals("size 1024x640", resized)
+            val colors2 = awaitColors(c, 50, 120)
+            screenshot(c, "plasma-4-resized.png")
+            log("- nach Größenänderung gezeichnet: $colors2 Farben (plasma-4-resized.png)")
         } finally {
             c.close()
         }

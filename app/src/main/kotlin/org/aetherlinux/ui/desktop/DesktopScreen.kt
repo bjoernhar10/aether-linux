@@ -45,6 +45,7 @@ import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.desktop.DesktopSettings
 import org.aetherlinux.desktop.DesktopSettingsStore
 import org.aetherlinux.desktop.GraphicsMode
+import org.aetherlinux.desktop.ImageQuality
 import org.aetherlinux.runtime.api.GuestUser
 import org.aetherlinux.desktop.ResolutionLimit
 import org.aetherlinux.desktop.TouchMode
@@ -92,9 +93,7 @@ fun DesktopScreen(
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
         val densityDpi = (density.density * 160).toInt()
-        val modeFor: (Int, Int) -> DisplayMode = { w, h ->
-            DisplayModeCalculator.forWindow(w.coerceAtLeast(2), h.coerceAtLeast(2), densityDpi, settings.resolution.maxPixels, settings.scale)
-        }
+        val modeFor: (Int, Int) -> DisplayMode = { w, h -> desktopMode(settings, w.coerceAtLeast(2), h.coerceAtLeast(2), densityDpi) }
 
         val running = state as? DesktopState.Running
         val session = active
@@ -124,10 +123,7 @@ fun DesktopScreen(
                         instance.id,
                         linux.defaultUser(instance),
                         modeFor(widthPx, heightPx),
-                        DesktopOptions(
-                            audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations,
-                            session = s.session, render = s.renderBackend,
-                        ),
+                        s.options(),
                     )
                 },
             )
@@ -135,81 +131,22 @@ fun DesktopScreen(
     }
 }
 
-@Composable
-private fun ViewerPane(
-    manager: DesktopManager,
-    active: DesktopManager.Active,
-    settings: DesktopSettings,
-    settingsStore: DesktopSettingsStore,
-    fullscreen: Boolean,
-    onFullscreenChange: (Boolean) -> Unit,
-    modeFor: (Int, Int) -> DisplayMode,
-    currentMode: () -> DisplayMode,
-) {
-    var status by remember { mutableStateOf<VncConnection.Status>(VncConnection.Status.Connecting) }
-    var view by remember { mutableStateOf<DesktopView?>(null) }
-    var showToolbar by remember { mutableStateOf(true) }
-    val password = active.session.password
-
-    Column(Modifier.fillMaxSize()) {
-        if (!fullscreen || showToolbar) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { onFullscreenChange(!fullscreen) }) { Text(if (fullscreen) "Vollbild beenden" else "Vollbild") }
-                TextButton(onClick = { view?.toggleSoftKeyboard() }) { Text("Tastatur") }
-                FilterChip(
-                    selected = settings.touchMode == TouchMode.TRACKPAD,
-                    onClick = {
-                        settingsStore.update { it.copy(touchMode = if (it.touchMode == TouchMode.DIRECT) TouchMode.TRACKPAD else TouchMode.DIRECT) }
-                    },
-                    label = { Text("Trackpad-Modus") },
-                )
-                TextButton(onClick = { view?.resetZoom() }) { Text("Zoom 100 %") }
-                TextButton(onClick = { manager.restart(currentMode()) }) { Text("Neu starten") }
-                TextButton(onClick = { onFullscreenChange(false); manager.stop() }) { Text("Beenden") }
-                if (fullscreen) TextButton(onClick = { showToolbar = false }) { Text("Leiste ausblenden") }
-                when (val s = status) {
-                    VncConnection.Status.Connecting -> Text("Verbinde …", style = MaterialTheme.typography.bodySmall)
-                    is VncConnection.Status.Disconnected -> OutlinedButton(onClick = {
-                        password?.let { view?.connect(active.session.socketFile, it) }
-                    }) { Text("Getrennt – neu verbinden" + (s.error?.let { " ($it)" } ?: "")) }
-                    is VncConnection.Status.Connected -> Unit
-                }
-            }
-        }
-        Box(Modifier.fillMaxSize()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    DesktopView(ctx).also { v ->
-                        view = v
-                        v.onStatus = { status = it }
-                        DesktopKeyRouter.attach(v)
-                        password?.let { v.connect(active.session.socketFile, it) }
-                        v.requestFocus()
-                    }
-                },
-                update = { v ->
-                    v.touchMode = settings.touchMode
-                    v.desiredSize = { w, h ->
-                        if (settings.dynamicResolution) modeFor(w, h).let { it.width to it.height } else null
-                    }
-                    v.requestResize()
-                },
-                onRelease = { v ->
-                    DesktopKeyRouter.detach(v)
-                    v.disconnect()
-                },
-            )
-            if (fullscreen && !showToolbar) {
-                // Kleiner Griff oben, um die Leiste wieder einzublenden.
-                TextButton(onClick = { showToolbar = true }, modifier = Modifier.align(Alignment.TopCenter)) { Text("▾") }
-            }
-        }
+/**
+ * Desktop-Modus für ein Fenster: feste Auflösung oder Fenstergröße × Bildqualität (ADR-045). Die
+ * Skalierung folgt der Pixeldichte, umgerechnet auf die gerenderte Größe, damit Schrift und
+ * Bedienelemente gleich groß erscheinen.
+ */
+internal fun desktopMode(settings: DesktopSettings, widthPx: Int, heightPx: Int, densityDpi: Int): DisplayMode {
+    val manual = settings.manualResolution
+    if (manual != null) {
+        val dpi = (densityDpi * manual.first / widthPx.toFloat()).toInt().coerceAtLeast(1)
+        return DisplayModeCalculator.forWindow(manual.first, manual.second, dpi, Long.MAX_VALUE, settings.scale)
     }
+    val f = settings.quality.renderScale
+    return DisplayModeCalculator.forWindow(
+        (widthPx * f).toInt().coerceAtLeast(2), (heightPx * f).toInt().coerceAtLeast(2),
+        (densityDpi * f).toInt().coerceAtLeast(1), settings.resolution.maxPixels, settings.scale?.let { it * f },
+    )
 }
 
 @Composable
@@ -457,8 +394,23 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
         }
         Text("Auflösung", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ResolutionLimit.entries.forEach { r ->
-                FilterChip(selected = settings.resolution == r, onClick = { store.update { it.copy(resolution = r) } }, label = { Text(r.title) })
+            FilterChip(selected = settings.manualResolution == null, onClick = { store.update { it.copy(manualResolution = null) } }, label = { Text("An Fenster anpassen") })
+            DesktopSettings.RESOLUTION_CHOICES.forEach { r ->
+                FilterChip(selected = settings.manualResolution == r, onClick = { store.update { it.copy(manualResolution = r) } }, label = { Text("${r.first} × ${r.second}") })
+            }
+        }
+        if (settings.manualResolution == null) {
+            Text("Obergrenze beim Anpassen", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ResolutionLimit.entries.forEach { r ->
+                    FilterChip(selected = settings.resolution == r, onClick = { store.update { it.copy(resolution = r) } }, label = { Text(r.title) })
+                }
+            }
+        }
+        Text("Bildqualität", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ImageQuality.entries.forEach { q ->
+                FilterChip(selected = settings.quality == q, onClick = { store.update { it.copy(quality = q) } }, label = { Text(q.title) })
             }
         }
         Text("Bildrate (höchstens)", style = MaterialTheme.typography.labelLarge)
