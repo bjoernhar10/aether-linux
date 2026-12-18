@@ -340,7 +340,8 @@ Plasma-Shell möglich, zusätzlicher Compositor, Xwayland für X11-Programme nö
   Fenstergröße (Android 16 erzwingt frei skalierbare Fenster).
 
 ## ADR-032 – Warum keine Plasma-Shell (plasmashell/KWin) – Untersuchung mit Plasma 6.8.4
-**Status:** angenommen (Desktop-Phase); bei neuen Plasma-Versionen oder GPU-Zugang neu prüfen
+**Status:** teilweise abgelöst durch ADR-043 (Punkt 4: Bildausgabe ohne Render-Node ist jetzt gelöst);
+die Befunde 1–3 und 5 gelten weiter
 Geprüft im Arch-Linux-ARM-RootFS (Dezember 2026, Plasma 6.8.4, unter PRoot + qemu-user):
 1. **X11-Sitzung:** existiert nicht mehr (`plasma-x11-session`, `kwin-x11` nicht im Repository).
 2. **KWin verschachtelt in Xvnc (X11-Backend):** Abbruch „X11 server is missing support for DRI3 1.2+,
@@ -741,3 +742,93 @@ nur mit ausdrücklicher Zustimmung des Maintainers).
 `CONTRIBUTING.md`, Linux x86-64). `META-INF/version-control-info.textproto` enthält den
 Git-Commit; nachgebaut wird deshalb aus einem Git-Checkout des Tags. Ohne Secrets enthält der
 Entwurf nur die unsignierte APK, die Android nicht installiert.
+
+## ADR-043 – Echte KDE-Plasma-6-Sitzung ohne GPU: KWin virtuell, udmabuf-Nachbildung, eigene RFB-Brücke
+**Status:** angenommen (0.1.0-alpha.3); auf dem Zielgerät noch nicht getestet
+
+**Kontext:** ADR-032 scheiterte an einem Punkt: KWin 6.8 findet ohne DRM-Render-Node kein
+Render-Gerät („Found no render device!“), verweigert dann den Start ohne Compositing („The used
+windowing system requires compositing … We are going to quit KWin now as it is broken“) und
+liefert kein Bild nach außen. Plasma 6.8 gibt es nur noch für Wayland (`kwin-x11` und
+`plasma-x11-session` fehlen im Arch-Linux-ARM-Repository). Untersucht wurde der KWin-Quelltext
+v6.8.4 (`GpuManager`, `RenderDevice`, `UDmabufAllocator`, `VirtualBackend`, `ScreenShotDBusInterface2`,
+`EisBackend`) und plasma-workspace v6.8.4 (`startplasma`, `startup.cpp`).
+
+**Befund:**
+1. Neben einem DRM-Render-Node kennt KWin ein **Software-Gerät**: Wenn `/dev/udmabuf` existiert,
+   legt `RenderDevice::createSoftwareDevice` ein EGL-Gerät über `EGL_MESA_device_software`
+   (Mesa llvmpipe) mit `UDmabufAllocator` an. `VirtualBackend::supportedCompositors()` liefert nur
+   OpenGL; einen QPainter-Weg gibt es nicht mehr.
+2. `UDmabufAllocator` legt den Speicher selbst als versiegelten memfd an und greift per `mmap`
+   darauf zu; udmabuf macht daraus nur einen dma-buf für den Import in llvmpipe. Die Rückgabewerte
+   von `DMA_BUF_IOCTL_SYNC` werden nicht ausgewertet. Android gibt Apps weder `/dev/dri` noch
+   `/dev/udmabuf` (auch der Test-Host hat kein `CONFIG_UDMABUF`).
+3. Das Bild ist über KWins D-Bus-Schnittstelle `org.kde.KWin.ScreenShot2.CaptureScreen` (Rohdaten
+   über eine Pipe, Format QImage RGBX8888) erreichbar, Eingaben über
+   `org.kde.KWin.EIS.RemoteDesktop.connectToEIS` (libei-Sender mit Tastatur, Zeiger, Touch und
+   Text-Keysyms). Beides braucht nur den Sitzungsbus, kein PipeWire und keinen Netzwerk-Port.
+4. Ohne systemd startet die Sitzung korrekt, wenn `kwin_wayland_wrapper --virtual … --xwayland
+   --exit-with-session=<Skript>` zuerst läuft und das Skript erst nach dem Erscheinen von
+   `org.kde.KWinWrapper` am Bus `startplasma-wayland` ausführt (`plasma_session` startet dann keinen
+   zweiten KWin) und `~/.config/startkderc` `systemdBoot=false` enthält. Direkt gestartetes
+   `startplasma-wayland` oder `plasma_session` erzeugt einen zweiten, verschachtelten KWin; der
+   Bildschirm bleibt schwarz. Ohne die Umgebung aus `startplasma-wayland` brechen
+   `kactivitymanagerd` und plasmashell ab.
+
+**Entscheidung:**
+- `aether-desktop session` mit `SESSION=plasma` (Standard der App): `dbus-run-session` →
+  `kwin_wayland_wrapper --virtual --width/--height (logisch) --scale (aus der DPI, Viertelschritte)
+  --xwayland --no-lockscreen`, danach `startplasma-wayland`. Keine Simulation: Es laufen die echten
+  Programme kwin_wayland, Xwayland, plasmashell, ksmserver, kded6, powerdevil, kactivitymanagerd,
+  Portale usw.
+- **`libaether-udmabuf.so`** (LD_PRELOAD nur für KWin und Xwayland): `open("/dev/udmabuf")` liefert
+  `/dev/null`; `UDMABUF_CREATE` (Offset 0, nur memfd) liefert ein Duplikat des memfd;
+  `DMA_BUF_IOCTL_SYNC` auf einem memfd ist ein No-op. Gerendert wird weiterhin von llvmpipe in echten
+  Speicher. Eine PRoot-Erweiterung wurde verworfen: qemu-user (Host-Tests) lehnt unbekannte ioctls ab,
+  bevor PRoot sie sieht, und die Nachbildung gehört nur in KWin, nicht in alle Gastprozesse.
+- **`aether-plasma-bridge`** (C, GPL-3.0-or-later): RFB-3.8-Server auf demselben Unix-Socket
+  `vnc.sock` (0600, VncAuth mit dem Passwort der App, `RAND_bytes`, konstante Vergleichszeit), den der
+  Desktop-Viewer der App unverändert nutzt. Bilder per `CaptureScreen` (bei Skalierung ≠ 1 mit
+  `native-resolution`), Übertragung als Raw in geänderten 64×64-Kacheln, Abfragerate bis zur
+  eingestellten Bildrate und bei Ruhe abnehmend bis 4/s. Eingaben per libei: Zeiger absolut
+  (logische Koordinaten), Tasten, Rad, Tastatur als Keysyms (`ei_device_text_keysym`, KWin bildet
+  sie auf das Layout ab). Nicht unterstützt: Zwischenablage, Größenänderung per `SetDesktopSize`
+  (Auflösung gilt ab dem nächsten Start).
+- Beide Programme liegen als Quelltext im APK (Ressourcen von `:rootfs`), werden von
+  `refreshHelpers` nach `/usr/local/share/aether/` geschrieben und im Gast mit dem installierten gcc
+  gegen libei, libsystemd (sd-bus) und libcrypto gebaut; der Dateiname im Cache
+  (`~/.cache/aether-desktop`) enthält den Quelltext-Hash. Es werden keine vorgebauten Binärdateien
+  verteilt, und die ABI passt immer zu den installierten Bibliotheken.
+- Erststart-Vorgaben: Breeze Dark (`plasma-apply-lookandfeel` und `plasma-apply-colorscheme`,
+  offscreen, einmalig), Einfachklick, keine Bildschirmsperre, kein Startbildschirm, keine
+  Energiesparaktionen (Bildschirm und Energie verwaltet Android), Tastaturlayout aus der App.
+- Die Openbox-Sitzung (ADR-030..032) bleibt unverändert als `SESSION=openbox` wählbar und heißt
+  überall „Openbox (einfache Sitzung, kein Plasma)“.
+- Beenden: `org.kde.Shutdown.logout`, nach 10 s TERM an KWin, nach 15 s an die Sitzung; die App
+  wartet 40 s, danach beendet `--kill-on-exit` den PRoot-Baum.
+
+**Validierung (Host, aarch64-RootFS unter qemu-user mit derselben PRoot-Konfiguration, kein GPU,
+kein udmabuf):** Sitzung bereit, Panel mit Startmenü, Fensterliste, Systemabschnitt und Uhr in
+Breeze Dark; per RFB Startmenü geöffnet, „kons“ gesucht, Konsole gestartet (Fenster mit
+Breeze-Dekoration und Taskleisteneintrag); `äöü€ß` per Keysym korrekt in eine Datei geschrieben;
+aus einem zweiten PRoot-Baum (wie ein Terminal-Tab) öffnen Konsole, Dolphin und Kate Fenster
+(Xwayland). Siehe TESTLOG T-47.
+
+**Offen bzw. Risiken:**
+- Auf Android (seccomp-Filter, SELinux, Speicher) nicht getestet. Kein bekannter Blocker; ob
+  `memfd_create` mit Versiegelung und `EGL_MESA_device_software` dort funktionieren, ist unbestätigt.
+- KWins Xwayland lauscht zusätzlich auf abstrakten Unix-Sockets `@/tmp/.X11-unix/X0`/`X1`.
+  Abstrakte Sockets haben keine Dateirechte; der Zugang ist durch das X-Cookie (MIT-MAGIC-COOKIE-1)
+  geschützt. Ein Umlenken per `bind`-Hook im Shim wurde geprüft und verworfen: Xwayland nahm danach
+  keine Verbindungen mehr an. Ob andere Android-Apps die Sockets überhaupt erreichen (SELinux,
+  App-Kategorien), ist nicht auf dem Gerät geprüft. Die Openbox-Sitzung hat keine abstrakten Sockets.
+- Rund 30 Prozesse: nahe an Androids Phantom-Prozess-Grenze (32 Kindprozesse). Die
+  Desktop-Diagnose zeigt die Zahl.
+- Abmelden dauerte unter Emulation länger als 10 s; dann greift TERM. Ob Plasma auf dem Gerät
+  rechtzeitig sauber abmeldet, ist zu prüfen.
+- Leistung: alles läuft auf der CPU (llvmpipe, Bilddiff, Raw-Übertragung über einen lokalen Socket).
+  Keine Messungen auf dem Gerät.
+
+**Alternativen:** KRdp (braucht PipeWire-Screencast, also ebenfalls einen Allocator, und lauscht auf
+TCP), krfb-virtualmonitor (stürzt ohne Render-Gerät ab, lauscht auf 0.0.0.0), weston/wayvnc als
+Zwischencompositor (plasmashell zeichnet nur unter KWin, ADR-032), Kernel-udmabuf (nicht verfügbar).

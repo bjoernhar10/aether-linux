@@ -2,7 +2,8 @@ package org.aetherlinux.engine.desktop
 
 /**
  * Ergebnis von `aether-desktop check` im Gast: fehlende Programme der
- * Desktop-Sitzung und der optionalen Audio-Brücke, nutzbarer DRM-Render-Node
+ * Openbox-Sitzung, der Plasma-Sitzung (inkl. Bibliotheken für die Hilfsprogramme)
+ * und der optionalen Audio-Brücke, nutzbarer DRM-Render-Node
  * (Voraussetzung für Hardwarebeschleunigung) und TigerVNC-Version.
  */
 data class DesktopCheck(
@@ -10,8 +11,12 @@ data class DesktopCheck(
     val audioMissing: List<String>,
     val renderNode: String?,
     val tigerVnc: String?,
+    val plasmaMissing: List<String> = emptyList(),
 ) {
-    val installed: Boolean get() = missing.isEmpty()
+    fun missingFor(session: DesktopSessionType): List<String> =
+        if (session == DesktopSessionType.PLASMA) plasmaMissing else missing
+
+    fun installed(session: DesktopSessionType): Boolean = missingFor(session).isEmpty()
     val audioInstalled: Boolean get() = audioMissing.isEmpty()
 
     /** Hardwarebeschleunigung nur mit nachgewiesen nutzbarem Render-Node (ADR-032). */
@@ -25,12 +30,14 @@ data class DesktopCheck(
                 if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
             }.toMap()
             val missing = values["MISSING"] ?: return null
+            val plasmaMissing = values["PLASMA_MISSING"] ?: return null
             fun words(v: String?) = v.orEmpty().split(' ').filter(String::isNotBlank)
             return DesktopCheck(
                 missing = words(missing),
                 audioMissing = words(values["AUDIO_MISSING"]),
                 renderNode = values["RENDER_NODE"]?.takeIf(String::isNotBlank),
                 tigerVnc = values["TIGERVNC"]?.takeIf(String::isNotBlank),
+                plasmaMissing = words(plasmaMissing),
             )
         }
     }

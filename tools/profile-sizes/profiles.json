@@ -67,6 +67,14 @@
         "dolphin",
         "konsole",
         "kate",
-        "systemsettings"
+        "systemsettings",
+        "plasma-desktop",
+        "plasma-workspace",
+        "kwin",
+        "xorg-xwayland",
+        "plasma-integration",
+        "milou",
+        "krunner",
+        "libei"
     ]
 }

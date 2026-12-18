@@ -45,18 +45,20 @@ enum class InstallProfile(
         title = "KDE Plasma Desktop",
         summary = "Developer plus KDE-Anwendungen in einer grafischen Sitzung mit integriertem Desktop-Viewer.",
         components = DEVELOPER_COMPONENTS + listOf(
-            "KDE-Anwendungen mit Breeze", "Dolphin", "Konsole", "Kate", "Systemeinstellungen",
-            "Display-Backend: TigerVNC (Xvnc, nur Unix-Socket)", "Integrierter Desktop-Viewer der App",
+            "KDE Plasma 6 (KWin, Plasma-Shell, KRunner) mit Breeze Dark", "Dolphin", "Konsole", "Kate", "Systemeinstellungen",
+            "Openbox-Sitzung mit TigerVNC als einfache Alternative", "Integrierter Desktop-Viewer der App",
         ),
         packages = DEVELOPER_PACKAGES + listOf(
             "tigervnc", "xorg-xauth", "xorg-setxkbmap", "xorg-xrdb", "xorg-xsetroot", "dbus",
             "openbox", "tint2", "kded", "breeze", "breeze-icons", "ttf-dejavu",
             "dolphin", "konsole", "kate", "systemsettings",
+            "plasma-desktop", "plasma-workspace", "kwin", "xorg-xwayland", "plasma-integration", "milou", "krunner", "libei",
         ),
         limitations = listOf(
-            "Die Plasma-Shell (plasmashell) und KWin laufen unter PRoot nicht: KWin benötigt einen GPU-Render-Node (DRI3/GBM), " +
-                "den Android Apps nicht gibt (ADR-032). Die Sitzung nutzt deshalb Openbox und tint2 als Fensterverwaltung " +
-                "und Leiste; die KDE-Anwendungen laufen darin vollwertig.",
+            "KDE Plasma 6 läuft mit KWin im virtuellen Wayland-Modus und Software-Rendering; /dev/udmabuf wird dafür " +
+                "nachgebildet (ADR-043). Auf echter Android-Hardware noch nicht getestet; Openbox bleibt als einfache Sitzung wählbar.",
+            "Eine Plasma-Sitzung hat rund 30 Prozesse; Android beendet ab 32 Kindprozessen einer App Prozesse " +
+                "(Phantom-Prozess-Grenze), sofern sie nicht in den Entwickleroptionen abgeschaltet ist.",
             "Keine Hardware-Grafikbeschleunigung: Darstellung per Software (llvmpipe).",
             "Discover/PackageKit und Flatpak sind nicht nutzbar – Pakete mit pacman verwalten.",
         ),
@@ -79,7 +81,8 @@ enum class InstallProfile(
         get() = when (this) {
             MINIMAL -> "set -e; bash --version | head -n1; nano --version | head -n1; htop --version | head -n1; wget --version | head -n1"
             DEVELOPER -> DEVELOPER_TOOLS
-            DESKTOP -> "$DEVELOPER_TOOLS; for c in Xvnc openbox tint2 dbus-daemon dolphin konsole kate systemsettings; do command -v \"\$c\"; done"
+            DESKTOP -> "$DEVELOPER_TOOLS; for c in kwin_wayland_wrapper startplasma-wayland plasmashell Xwayland Xvnc openbox tint2 " +
+                "dbus-daemon dolphin konsole kate systemsettings; do command -v \"\$c\"; done"
         }
 
     companion object {

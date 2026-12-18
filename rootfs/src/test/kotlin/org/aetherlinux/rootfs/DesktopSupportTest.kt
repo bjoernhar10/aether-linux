@@ -51,6 +51,7 @@ class DesktopSupportTest {
         val (code, out) = bash("check", env = mapOf("PATH" to "/usr/bin:/bin"))
         assertEquals(0, code)
         assertTrue(out, out.lines().any { it.startsWith("MISSING=") && "Xvnc" in it })
+        assertTrue(out, out.lines().any { it.startsWith("PLASMA_MISSING=") && "kwin_wayland_wrapper" in it })
         assertTrue(out.lines().any { it.startsWith("RENDER_NODE=") })
     }
 
@@ -84,6 +85,8 @@ class DesktopSupportTest {
         assertEquals(DesktopSupport.GUEST_SCRIPT, helper.readText())
         assertTrue(helper.canExecute())
         assertEquals(DesktopSupport.PROFILE_SCRIPT, File(root, DesktopSupport.PROFILE_PATH).readText())
+        for ((path, text) in DesktopSupport.PLASMA_SOURCES) assertEquals(text, File(root, path).readText())
+        assertTrue(DesktopSupport.PLASMA_SOURCES.values.all { "GPL-" in it })
     }
 
     /** Login-Shell eines Terminal-Tabs: übernimmt die veröffentlichte Sitzungsumgebung, überschreibt aber kein DISPLAY. */

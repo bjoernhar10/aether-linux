@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.aetherlinux.engine.desktop.DesktopSessionType
 
 /** Wie Fingereingaben auf dem Desktop wirken. */
 enum class TouchMode {
@@ -33,6 +34,7 @@ data class DesktopSettings(
     val frameRate: Int = 30,
     /** Animationen der KDE-Anwendungen (Software-Rendering: kostet CPU). */
     val animations: Boolean = false,
+    val session: DesktopSessionType = DesktopSessionType.PLASMA,
 ) {
     companion object {
         val SCALE_CHOICES = listOf(null, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
@@ -58,6 +60,7 @@ class DesktopSettingsStore(context: Context) {
             .putString("keymap", next.keymap)
             .putInt("frameRate", next.frameRate)
             .putBoolean("animations", next.animations)
+            .putString("session", next.session.name)
             .apply()
     }
 
@@ -73,6 +76,7 @@ class DesktopSettingsStore(context: Context) {
             frameRate = prefs.getInt("frameRate", d.frameRate)
                 .coerceIn(org.aetherlinux.engine.desktop.DesktopOptions.MIN_FRAME_RATE, org.aetherlinux.engine.desktop.DesktopOptions.MAX_FRAME_RATE),
             animations = prefs.getBoolean("animations", d.animations),
+            session = enumOr(prefs.getString("session", null), d.session),
         )
     }
 

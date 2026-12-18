@@ -654,8 +654,8 @@ private fun CompletedSummary(record: SetupRecord) {
         KeyValue("Prüfungen", "${record.verification.count { it.passed }} von ${record.verification.size} bestanden")
         if (record.profile == InstallProfile.DESKTOP) {
             Text(
-                "Die grafische Sitzung startest du im Bereich Desktop. Sie nutzt Openbox mit den KDE-Anwendungen; " +
-                    "die Plasma-Shell selbst läuft unter PRoot nicht (ADR-032).",
+                "Die grafische Sitzung startest du im Bereich Desktop: KDE Plasma 6 mit Software-Rendering " +
+                    "(auf dem Gerät noch ungetestet) oder die einfache Openbox-Sitzung.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

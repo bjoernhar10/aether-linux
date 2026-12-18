@@ -61,8 +61,8 @@ class SetupWizardUiTest {
         compose.onNodeWithContentDescription("Profil Developer").assertIsSelected()
         compose.onNodeWithContentDescription("Profil KDE Plasma Desktop").performClick()
         compose.onNodeWithContentDescription("Profil KDE Plasma Desktop").assertIsSelected()
-        // Ehrlicher Hinweis: Plasma-Shell läuft unter PRoot nicht
-        compose.onNodeWithText("plasmashell", substring = true).performScrollTo().assertIsDisplayed()
+        // Ehrlicher Hinweis: Plasma auf dem Gerät noch nicht getestet
+        compose.onNodeWithText("noch nicht getestet", substring = true).performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("Download ", substring = true)[0].assertIsDisplayed()
         Screenshots.capture(compose, "wizard-profile-tablet")
     }

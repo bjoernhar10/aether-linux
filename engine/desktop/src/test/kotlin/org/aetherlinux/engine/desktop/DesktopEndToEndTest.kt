@@ -264,7 +264,7 @@ class DesktopEndToEndTest {
     @Test
     fun e_audioBridgeDeliversPcm() {
         runBlocking {
-            session.start(DisplayMode(800, 600, 1f), DesktopOptions(audio = true))
+            session.start(DisplayMode(800, 600, 1f), DesktopOptions(audio = true, session = DesktopSessionType.OPENBOX))
             withTimeout(10.minutes) { session.state.first { it is DesktopState.Running || it is DesktopState.Failed } }
         }
         assertTrue("Start mit Audio: ${session.state.value}", session.state.value is DesktopState.Running)
@@ -310,6 +310,55 @@ class DesktopEndToEndTest {
         assertFalse("FIFO nicht entfernt", fifo.exists())
     }
 
+    /** KDE Plasma 6 (ADR-043) über denselben RFB-Client wie die App: Bild, KRunner, Konsole, Tastatur, Stopp. */
+    @Test
+    fun f_plasmaSessionRunsWithAppClient() {
+        runBlocking {
+            session.start(DisplayMode(1280, 800, 1f), DesktopOptions(session = DesktopSessionType.PLASMA))
+            withTimeout(10.minutes) { session.state.first { it is DesktopState.Running || it is DesktopState.Failed } }
+        }
+        assertTrue("Plasma-Start: ${session.state.value}", session.state.value is DesktopState.Running)
+        val c = connect(session.password)
+        try {
+            assertEquals(1280, c.client.framebuffer.width)
+            val colors = awaitColors(c, 50, 600)
+            screenshot(c, "plasma-1-start.png")
+            log("- Plasma gezeichnet: $colors Farben (plasma-1-start.png)")
+            assertTrue("Plasma-Oberfläche nicht gezeichnet", colors >= 50)
+            Thread.sleep(30_000) // plasmashell lädt Panel und Widgets nach dem ersten Bild
+            chord(c, Keysyms.ALT_L, ' '.code)
+            Thread.sleep(15_000)
+            type(c, "konsole")
+            Thread.sleep(10_000)
+            screenshot(c, "plasma-2-krunner.png")
+            key(c, Keysyms.RETURN)
+            val marker = guestFile("tmp/aether-plasma-ready").apply { delete() }
+            val end = System.currentTimeMillis() + 600_000
+            while (System.currentTimeMillis() < end && !marker.exists()) {
+                Thread.sleep(15_000)
+                type(c, "touch /tmp/aether-plasma-ready\n")
+                Thread.sleep(3_000)
+            }
+            log("- Konsole über KRunner gestartet: ${marker.exists()}")
+            assertTrue("Konsole nimmt keine Eingaben an", marker.exists())
+            val text = "äöüÄÖÜß@€µ{}[]|~"
+            type(c, "printf '%s' '$text' > /tmp/aether-plasma-key.txt\n")
+            val keyFile = guestFile("tmp/aether-plasma-key.txt")
+            val end2 = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < end2 && keyFile.readTextOrNull() != text) Thread.sleep(1000)
+            screenshot(c, "plasma-3-konsole.png")
+            log("- Plasma-Tastatur (Keysyms über EIS): erwartet „$text“, im Gast „${keyFile.readTextOrNull()}“")
+            assertEquals(text, keyFile.readTextOrNull())
+        } finally {
+            c.close()
+        }
+        val started = System.currentTimeMillis()
+        runBlocking { session.stop() }
+        log("- Plasma beendet nach ${(System.currentTimeMillis() - started) / 1000} s")
+        assertEquals(DesktopState.Stopped, session.state.value)
+        assertFalse(session.socketFile.exists())
+    }
+
     companion object {
         private val dir: String? = System.getProperty("aether.e2e.dir")
         private lateinit var env: LinuxEnvironment
@@ -333,7 +382,7 @@ class DesktopEndToEndTest {
             File(dir, "desktop-report.md").writeText("# Desktop-E2E\n\n")
             val started = System.currentTimeMillis()
             runBlocking {
-                session.start(DisplayMode(1280, 800, 1f))
+                session.start(DisplayMode(1280, 800, 1f), DesktopOptions(session = DesktopSessionType.OPENBOX))
                 withTimeout(10.minutes) { session.state.first { it is DesktopState.Running || it is DesktopState.Failed } }
             }
             val state = session.state.value

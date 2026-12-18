@@ -3,11 +3,19 @@
 #
 # aether-desktop: grafische Sitzung im Gast.
 #   aether-desktop session   Sitzung starten und bis zum Ende laufen lassen
+#                            (SESSION=plasma: KDE Plasma 6, SESSION=openbox: Openbox-Sitzung)
 #   aether-desktop check     Voraussetzungen prüfen (Ausgabe KEY=VALUE)
 #   aether-desktop diagnose  Desktop-Diagnose (Umgebung, Prozesse, Sockets, Bibliotheken,
 #                            Starttest grafischer Programme gegen die laufende Sitzung)
 #
-# Aufbau: TigerVNC (Xvnc) als X-Server, nur über einen Unix-Socket im
+# Aufbau KDE Plasma (ADR-043): kwin_wayland mit virtuellem Ausgang und Software-Rendering
+# (llvmpipe; /dev/udmabuf wird von libaether-udmabuf.so nachgebildet, Android gibt Apps
+# weder DRM-Render-Node noch udmabuf), Xwayland für X11-Programme, startplasma-wayland
+# ohne systemd. aether-plasma-bridge holt die Bilder über KWins ScreenShot2-Schnittstelle,
+# gibt Eingaben über KWins EIS-Schnittstelle (libei) weiter und stellt sie als RFB-Server
+# auf demselben Unix-Socket bereit (0600, VNC-Passwort).
+#
+# Aufbau Openbox (ADR-030..032): TigerVNC (Xvnc) als X-Server, nur über einen Unix-Socket im
 # Display-Verzeichnis erreichbar (Modus 0600, VNC-Passwort, kein TCP, kein
 # abstrakter Socket), D-Bus-Sitzungsbus ohne systemd, Openbox als
 # Fenstermanager, tint2 als Taskleiste, KDE-Anwendungen als X11-Clients.
@@ -30,7 +38,7 @@ STATE_DIR="$HOME/.local/state/aether-desktop"
 log() { printf '[aether-desktop] %s\n' "$*" >&2; }
 
 # ---- Konfiguration (kein "source": nur geprüfte Schlüssel und Werte) ----------
-WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software FPS=30 ANIMATIONS=0
+WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software FPS=30 ANIMATIONS=0 SESSION=openbox
 read_config() {
     local file="$D/session.conf" key value
     [ -f "$file" ] || return 0
@@ -44,6 +52,7 @@ read_config() {
             RENDER) [[ "$value" =~ ^(software)$ ]] && RENDER="$value" ;;
             FPS) [[ "$value" =~ ^[0-9]{1,2}$ ]] && FPS="$value" ;;
             ANIMATIONS) [[ "$value" =~ ^[01]$ ]] && ANIMATIONS="$value" ;;
+            SESSION) [[ "$value" =~ ^(plasma|openbox)$ ]] && SESSION="$value" ;;
         esac
     done < "$file"
     [ "$WIDTH" -ge 320 ] && [ "$WIDTH" -le 8192 ] || WIDTH=1280
@@ -54,6 +63,11 @@ read_config() {
 
 REQUIRED=(Xvnc xauth mcookie setxkbmap xrdb xsetroot dbus-run-session openbox tint2 kded6 dolphin konsole kate systemsettings)
 AUDIO_TOOLS=(pulseaudio pactl)
+PLASMA_REQUIRED=(dbus-run-session dbus-send kwin_wayland_wrapper startplasma-wayland plasmashell Xwayland
+    kwriteconfig6 plasma-apply-lookandfeel kded6 dolphin konsole kate systemsettings cc pkg-config)
+PLASMA_LIBS=(libei-1.0 libsystemd libcrypto)
+SHARE_DIR=/usr/local/share/aether
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/aether-desktop"
 
 check() {
     local missing=() tool
@@ -62,6 +76,12 @@ check() {
     missing=()
     for tool in "${AUDIO_TOOLS[@]}"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
     echo "AUDIO_MISSING=${missing[*]}"
+    missing=()
+    for tool in "${PLASMA_REQUIRED[@]}"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+    if command -v pkg-config >/dev/null 2>&1; then
+        for tool in "${PLASMA_LIBS[@]}"; do pkg-config --exists "$tool" || missing+=("$tool"); done
+    fi
+    echo "PLASMA_MISSING=${missing[*]}"
     # Hardwarebeschleunigung käme nur mit einem nutzbaren DRM-Render-Node in Frage.
     local node usable=""
     for node in /dev/dri/renderD*; do [ -r "$node" ] && [ -w "$node" ] && usable="$node"; done
@@ -185,7 +205,7 @@ clock_font_color = #eff0f1 100
 clock_padding = 6 0
 EOF
     # KDE-Anwendungen: Breeze, deutsches Layout, keine Dateiindizierung (Leistung).
-    [ -f "$HOME/.config/kdeglobals" ] || printf '[General]\nColorScheme=BreezeLight\n\n[Icons]\nTheme=breeze\n\n[KDE]\nwidgetStyle=Breeze\n' > "$HOME/.config/kdeglobals"
+    [ -f "$HOME/.config/kdeglobals" ] || printf '[General]\nColorScheme=BreezeDark\n\n[Icons]\nTheme=breeze-dark\n\n[KDE]\nwidgetStyle=Breeze\n' > "$HOME/.config/kdeglobals"
     [ -f "$HOME/.config/baloofilerc" ] || printf '[Basic Settings]\nIndexing-Enabled=false\n' > "$HOME/.config/baloofilerc"
     # Animationen folgen dem Leistungsprofil der App: llvmpipe rendert jedes
     # Zwischenbild auf der CPU. Nur dieser eine Schlüssel wird gesetzt.
@@ -195,7 +215,124 @@ EOF
     fi
 }
 
-# ---- innerer Teil (läuft unter dbus-run-session) ---------------------------------
+# Breeze Dark einmalig als Standard (auch für Instanzen, in denen eine ältere Version
+# BreezeLight angelegt hat); spätere Änderungen in den Systemeinstellungen bleiben erhalten.
+apply_breeze_dark() {
+    local marker="$CONF_DIR/breeze-dark-1"
+    [ -f "$marker" ] && return 0
+    command -v plasma-apply-lookandfeel >/dev/null 2>&1 || return 0
+    # Ohne laufende Sitzung: offscreen genügt, geschrieben werden nur Konfigurationsdateien.
+    QT_QPA_PLATFORM=offscreen plasma-apply-lookandfeel -a org.kde.breezedark.desktop >> "$D/session.log" 2>&1 &&
+    QT_QPA_PLATFORM=offscreen plasma-apply-colorscheme BreezeDark >> "$D/session.log" 2>&1 &&
+    kwriteconfig6 --file kdeglobals --group Icons --key Theme breeze-dark &&
+    touch "$marker" || log "Breeze Dark konnte nicht gesetzt werden"
+}
+
+# ---- KDE Plasma (ADR-043) -----------------------------------------------------------
+# Die beiden Hilfsprogramme werden im Gast aus den mitgelieferten Quelltexten gebaut
+# (gegen die installierten Bibliotheksversionen); der Name enthält den Quelltext-Hash.
+build_helper() {  # build_helper NAME AUSGABE-PRÄFIX COMPILER-ARGUMENTE...
+    local name=$1 prefix=$2 hash out; shift 2
+    hash=$(sha256sum "$SHARE_DIR/$name.c" | cut -c1-16) || return 1
+    out="$CACHE_DIR/$prefix-$hash"
+    if [ ! -x "$out" ]; then
+        log "Baue $name"
+        find "$CACHE_DIR" -maxdepth 1 -name "$prefix-*" -delete 2>/dev/null
+        # shellcheck disable=SC2068
+        cc -O2 -Wall -o "$out.tmp" "$SHARE_DIR/$name.c" $@ >> "$D/session.log" 2>&1 &&
+            chmod 755 "$out.tmp" && mv -f "$out.tmp" "$out" || { rm -f "$out.tmp"; return 1; }
+    fi
+    printf '%s' "$out"
+}
+
+build_plasma_helpers() {
+    mkdir -p "$CACHE_DIR" && chmod 700 "$CACHE_DIR" || return 1
+    UDMABUF_SHIM=$(build_helper aether-udmabuf libaether-udmabuf.so -shared -fPIC -ldl) || return 1
+    PLASMA_BRIDGE=$(build_helper aether-plasma-bridge aether-plasma-bridge \
+        "$(pkg-config --cflags --libs libei-1.0 libsystemd libcrypto)") || return 1
+}
+
+kw() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"; }
+
+write_plasma_defaults() {
+    local layout variant
+    # Ohne systemd: plasma_session startet die Dienste selbst (sonst Abbruch beim Login).
+    kw startkderc General systemdBoot false
+    apply_breeze_dark
+    if [ ! -f "$CONF_DIR/plasma-defaults-1" ]; then
+        # Tablet mit Touchscreen: Einfachklick öffnet; keine Sperre, kein Ruhezustand
+        # (Bildschirm und Energie verwaltet Android), kein Startbildschirm (spart Zeit).
+        kw kdeglobals KDE SingleClick true
+        kw kscreenlockerrc Daemon Autolock false
+        kw kscreenlockerrc Daemon LockOnResume false
+        kw ksplashrc KSplash Engine none
+        kw ksplashrc KSplash Theme None
+        kwriteconfig6 --file powerdevilrc --group AC --group Display --key DimDisplayWhenIdle false
+        kwriteconfig6 --file powerdevilrc --group AC --group Display --key TurnOffDisplayWhenIdle false
+        kwriteconfig6 --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction 0
+        touch "$CONF_DIR/plasma-defaults-1"
+    fi
+    # Tastaturlayout folgt der App-Einstellung, z. B. "de" oder "de(nodeadkeys)".
+    layout=${KEYMAP%%(*} variant=""
+    [ "$layout" != "$KEYMAP" ] && variant=${KEYMAP#*(} && variant=${variant%)}
+    kw kxkbrc Layout Use true
+    kw kxkbrc Layout LayoutList "$layout"
+    kw kxkbrc Layout VariantList "$variant"
+}
+
+# Skalierung aus der DPI der App: 96 dpi = 1, in Viertelschritten, höchstens 3.
+plasma_scale() {
+    local quarters=$(( (DPI * 4 + 48) / 96 ))
+    [ "$quarters" -lt 4 ] && quarters=4
+    [ "$quarters" -gt 12 ] && quarters=12
+    printf '%d.%02d' $(( quarters / 4 )) $(( quarters % 4 * 25 ))
+}
+
+# Läuft unter dbus-run-session: KWin (Wayland-Compositor mit Xwayland) und die Bild-/Eingabebrücke.
+plasma_inner() {
+    read_config
+    local scale kwin_pid bridge_pid i
+    scale=$(plasma_scale)
+    echo $$ > "$D/session.pid"
+    if [ "$AUDIO" = 1 ]; then start_audio; fi
+    # Logische Größe: KWin rechnet --width/--height mal --scale in Bildpunkte um.
+    LD_PRELOAD="$UDMABUF_SHIM" kwin_wayland_wrapper --virtual \
+        --width "$(awk -v w="$WIDTH" -v s="$scale" 'BEGIN { printf "%d", w / s }')" \
+        --height "$(awk -v h="$HEIGHT" -v s="$scale" 'BEGIN { printf "%d", h / s }')" \
+        --scale "$scale" --xwayland --no-lockscreen --exit-with-session="$0 plasma-session" &
+    kwin_pid=$!
+    "$PLASMA_BRIDGE" "$D/vnc.sock" "$D/vnc.passwd" Virtual-0 "$FPS" "$scale" >> "$D/bridge.log" 2>&1 &
+    bridge_pid=$!
+    stop_plasma() {
+        log "Plasma wird abgemeldet"
+        dbus-send --session --dest=org.kde.Shutdown /Shutdown org.kde.Shutdown.logout >/dev/null 2>&1
+        for i in $(seq 1 20); do kill -0 "$kwin_pid" 2>/dev/null || break; sleep 0.5; done
+        kill -TERM "$kwin_pid" "$bridge_pid" 2>/dev/null
+    }
+    trap 'stop_plasma' TERM INT HUP
+    while kill -0 "$kwin_pid" 2>/dev/null && kill -0 "$bridge_pid" 2>/dev/null; do wait -n; done
+    kill -TERM "$kwin_pid" "$bridge_pid" 2>/dev/null
+    wait
+}
+
+# Von KWin gestartet (WAYLAND_DISPLAY, DISPLAY und XAUTHORITY gesetzt).
+plasma_session() {
+    local i
+    # plasma_session startet keinen eigenen KWin, wenn der Wrapper schon am Bus ist.
+    for i in $(seq 1 240); do
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+            string:org.kde.KWinWrapper 2>/dev/null | grep -q true && break
+        sleep 0.5
+    done
+    # Aus dem Terminal gestartete Programme nutzen Xwayland (der Wayland-Socket liegt im
+    # Display-Verzeichnis, das Terminal-Tabs nicht sehen).
+    export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
+    QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11 publish_environment
+    unset LD_PRELOAD  # nur KWin und Xwayland brauchen die Nachbildung
+    exec startplasma-wayland
+}
+
+# ---- innerer Teil der Openbox-Sitzung (läuft unter dbus-run-session) ---------------
 inner() {
     read_config
     publish_environment
@@ -247,10 +384,15 @@ XVNC_PID="" SESSION_PID=""
 
 shutdown_session() {
     log "Sitzung wird beendet"
+    local i pid
+    # Plasma: erst geordnet abmelden (plasma_inner), damit Anwendungen speichern können.
+    pid=$(cat "$D/session.pid" 2>/dev/null)
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -TERM "$pid" 2>/dev/null; then
+        for i in $(seq 1 30); do kill -0 "$SESSION_PID" 2>/dev/null || break; sleep 0.5; done
+    fi
     [ -n "$SESSION_PID" ] && kill -TERM "$SESSION_PID" 2>/dev/null
     # Anwendungen bekommen beim Ende des X-Servers ihr Verbindungsende.
     [ -n "$XVNC_PID" ] && kill -TERM "$XVNC_PID" 2>/dev/null
-    local i
     for i in $(seq 1 50); do
         { [ -z "$XVNC_PID" ] || ! kill -0 "$XVNC_PID" 2>/dev/null; } &&
         { [ -z "$SESSION_PID" ] || ! kill -0 "$SESSION_PID" 2>/dev/null; } && break
@@ -258,8 +400,48 @@ shutdown_session() {
     done
     [ -n "$SESSION_PID" ] && kill -KILL "$SESSION_PID" 2>/dev/null
     [ -n "$XVNC_PID" ] && kill -KILL "$XVNC_PID" 2>/dev/null
-    rm -f "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/pulse.pa" "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}" \
+    rm -f "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/pulse.pa" "$D/session.pid" \
         "$STATE_DIR/env" "$STATE_DIR/xauthority"
+    [ -n "$XVNC_PID" ] && rm -f "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}"
+}
+
+# Wartet auf das Ende der Sitzung oder die Stop-Anforderung der App.
+watch_session() {
+    while :; do
+        [ -f "$D/stop" ] && break
+        [ -z "$XVNC_PID" ] || kill -0 "$XVNC_PID" 2>/dev/null || { log "Xvnc wurde beendet"; break; }
+        kill -0 "$SESSION_PID" 2>/dev/null || { log "Sitzung wurde beendet"; break; }
+        sleep 0.5
+    done
+    shutdown_session
+}
+
+plasma() {
+    local missing i
+    missing=$(check | sed -n 's/^PLASMA_MISSING=//p')
+    [ -z "$missing" ] || { log "Fehlende Programme für KDE Plasma: $missing"; exit 3; }
+    rm -f "$D/ready" "$D/stop" "$D/vnc.sock" "$D/session.pid" "$STATE_DIR/env" "$STATE_DIR/xauthority"
+    write_defaults
+    write_plasma_defaults
+    build_plasma_helpers || { log "Hilfsprogramme für Plasma nicht gebaut (siehe session.log)"; exit 4; }
+
+    export XDG_RUNTIME_DIR="$D/xdg"
+    mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+    export QT_FORCE_STDERR_LOGGING=1 XCURSOR_THEME=breeze_cursors AETHER_DISPLAY_DIR="$D" UDMABUF_SHIM PLASMA_BRIDGE
+    : > "$D/bridge.log"
+    dbus-run-session -- "$0" plasma-inner >> "$D/session.log" 2>&1 &
+    SESSION_PID=$!
+    trap 'shutdown_session; exit 0' TERM INT HUP
+    # Die Brücke öffnet den Socket nach dem ersten Bild von KWin.
+    for i in $(seq 1 600); do
+        [ -S "$D/vnc.sock" ] && break
+        kill -0 "$SESSION_PID" 2>/dev/null || { log "Plasma-Sitzung ist beendet (siehe session.log, bridge.log)"; shutdown_session; exit 5; }
+        sleep 0.5
+    done
+    [ -S "$D/vnc.sock" ] || { log "Plasma liefert kein Bild (siehe bridge.log)"; shutdown_session; exit 5; }
+    touch "$D/ready"
+    log "KDE Plasma bereit (${WIDTH}x${HEIGHT}, Skalierung $(plasma_scale), ${FPS} fps, Audio=$AUDIO)"
+    watch_session
 }
 
 session() {
@@ -267,6 +449,7 @@ session() {
     [ -d "$D" ] || { log "Display-Verzeichnis $D fehlt"; exit 2; }
     [ -f "$D/vnc.passwd" ] || { log "VNC-Passwortdatei fehlt"; exit 2; }
     read_config
+    if [ "$SESSION" = plasma ]; then plasma; return; fi
     local missing
     missing=$(check | sed -n 's/^MISSING=//p')
     [ -z "$missing" ] || { log "Fehlende Programme: $missing"; exit 3; }
@@ -313,15 +496,8 @@ session() {
     dbus-run-session -- "$0" inner >> "$D/session.log" 2>&1 &
     SESSION_PID=$!
     touch "$D/ready"
-    log "Sitzung bereit (${WIDTH}x${HEIGHT}, ${DPI} dpi, ${FPS} fps, Animationen=$ANIMATIONS, Audio=$AUDIO)"
-
-    while :; do
-        [ -f "$D/stop" ] && break
-        kill -0 "$XVNC_PID" 2>/dev/null || { log "Xvnc wurde beendet"; break; }
-        kill -0 "$SESSION_PID" 2>/dev/null || { log "Sitzung wurde beendet"; break; }
-        sleep 0.5
-    done
-    shutdown_session
+    log "Openbox-Sitzung bereit (${WIDTH}x${HEIGHT}, ${DPI} dpi, ${FPS} fps, Animationen=$ANIMATIONS, Audio=$AUDIO)"
+    watch_session
 }
 
 # ---- Diagnose -------------------------------------------------------------------
@@ -420,14 +596,17 @@ diagnose() {
             echo "$app: nicht installiert"
         fi
     done
-    section "Plasma-Pakete (die Sitzung nutzt sie nicht, ADR-032)"
-    pacman -Q plasma-workspace plasma-desktop kwin 2>&1
+    section "KDE Plasma (Sitzungsart laut session.conf: $(sed -n 's/^SESSION=//p' "$D/session.conf" 2>/dev/null))"
+    pacman -Q plasma-workspace plasma-desktop kwin xorg-xwayland libei 2>&1
+    ls -la "$CACHE_DIR" 2>&1
     command -v fastfetch >/dev/null 2>&1 && fastfetch --pipe -s GPU:OpenGL 2>/dev/null | head -3
     section "Protokolle der Sitzung (Ende)"
     # Wiederholte Meldungen nur einmal (z. B. PipeWire fehlt – erwartet, ADR-030).
     tail -n 400 "$D/session.log" 2>&1 | grep -v -i -E 'password|passwd|secret|token' | awk '!seen[$0]++' | tail -n 60
-    section "Xvnc-Protokoll (Ende)"
+    section "Xvnc-Protokoll (Ende, nur Openbox-Sitzung)"
     tail -n 20 "$D/xvnc.log" 2>&1
+    section "Plasma-Brücke (Ende, nur Plasma-Sitzung)"
+    tail -n 20 "$D/bridge.log" 2>&1
     section "Starttest grafischer Programme (je höchstens ${APP_TIMEOUT} s)"
     if [ -z "${DISPLAY:-}" ]; then echo "übersprungen: keine laufende Sitzung"; return 0; fi
     for app in "${TEST_APPS[@]}"; do launch_test "$app"; done
@@ -436,6 +615,8 @@ diagnose() {
 case "${1:-}" in
     session) session ;;
     inner) inner ;;
+    plasma-inner) plasma_inner ;;
+    plasma-session) plasma_session ;;
     check) check ;;
     diagnose) diagnose ;;
     *) echo "Aufruf: aether-desktop session|check|diagnose" >&2; exit 64 ;;

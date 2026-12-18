@@ -10,6 +10,44 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] – 2026-12-18
+
+Test build: the real KDE Plasma 6 desktop. Tested on a Linux host under qemu-user only, **not on
+an Android device**. Background: [ADR-043](docs/DECISIONS.md).
+
+### Added
+
+- **KDE Plasma 6 session** (new default): KWin 6.8 on a virtual Wayland output with Xwayland,
+  `startplasma-wayland` without systemd, the Plasma shell with panel, application launcher, task
+  manager, system tray, widgets and KRunner, plus Dolphin, Konsole, Kate and System Settings.
+  Rendering is done in software (Mesa llvmpipe). KWin only offers this software path when
+  `/dev/udmabuf` exists, which Android does not give apps; a small preload library
+  (`libaether-udmabuf.so`, KWin and Xwayland only) emulates it with the memfd KWin allocates.
+- `aether-plasma-bridge`: serves KWin's screen (`org.kde.KWin.ScreenShot2`) and forwards input
+  (`org.kde.KWin.EIS.RemoteDesktop`, libei) as RFB on the same private Unix socket, so the app's
+  existing viewer works unchanged. Both helpers ship as source and are compiled inside the guest.
+- Session choice in the desktop settings: "KDE Plasma 6" or "Openbox (einfache Sitzung, kein
+  Plasma)". The Openbox session is unchanged.
+- First-start defaults for a tablet: Breeze Dark, single click, no screen locker, no splash screen,
+  no power-saving actions, keyboard layout from the app.
+
+### Changed
+
+- The KDE desktop profile now installs `plasma-desktop`, `plasma-workspace`, `kwin`,
+  `xorg-xwayland`, `plasma-integration`, `milou`, `krunner`, `libei` (plus `gcc` and `pkgconf` for
+  the desktop install button). Download about 757 MB, about 3.7 GB installed (computed from the
+  package databases).
+- The Openbox session defaults to Breeze Dark as well.
+- Stopping the desktop asks Plasma to log out first; the app waits up to 40 s.
+
+### Known limitations
+
+- Not tested on Android. No clipboard and no live resizing in the Plasma session (the size applies
+  from the next start).
+- About 30 processes: close to Android's phantom process limit of 32.
+- KWin's Xwayland also listens on abstract Unix sockets (`@/tmp/.X11-unix/X0`), protected by the X
+  cookie (see ADR-043).
+
 ## [0.1.0-alpha.2] – 2026-12-17
 
 Test build after the first feedback from the reference tablet. Analysis:

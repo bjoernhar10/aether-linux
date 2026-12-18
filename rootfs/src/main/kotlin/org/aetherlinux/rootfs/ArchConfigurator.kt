@@ -44,6 +44,9 @@ class ArchConfigurator(
         if (files.readText(DesktopSupport.PROFILE_PATH) != DesktopSupport.PROFILE_SCRIPT) {
             files.writeText(DesktopSupport.PROFILE_PATH, DesktopSupport.PROFILE_SCRIPT)
         }
+        for ((path, text) in DesktopSupport.PLASMA_SOURCES) {
+            if (files.readText(path) != text) files.writeText(path, text)
+        }
     }
 
     /**

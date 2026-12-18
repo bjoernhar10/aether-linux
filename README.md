@@ -49,7 +49,7 @@ unsigned release APK and a debug APK as build artifacts.
 | Privileges | No root, no unlocked bootloader, no ADB at runtime |
 | Dependencies | Nothing from Termux or its packages |
 | Distribution | Official Arch Linux ARM rootfs (`aarch64`) |
-| Desktop | KDE applications on Openbox via TigerVNC. Full Plasma (Wayland-only since 6.8) does not run under PRoot – see ADR-032 |
+| Desktop | KDE Plasma 6 (KWin on a virtual Wayland output, software rendering, ADR-043); a simple Openbox session stays available |
 | Input | Physical keyboard and mouse/touchpad first |
 | Ethics | No ads, no subscriptions, no telemetry, no network access without user action |
 
@@ -67,8 +67,7 @@ direct `execve()` on a writable file. Details and sources: [docs/FEASIBILITY.md]
 
 - **Setup wizard** without terminal commands (ADR-038), in 15 steps:
   - checks the device (Android, CPU, PRoot, storage)
-  - lets you pick a profile: Minimal, Developer or KDE desktop (KDE apps on Openbox, no Plasma
-    shell, ADR-032)
+  - lets you pick a profile: Minimal, Developer or KDE Plasma desktop (ADR-043)
   - verifies the Linux environment inside the guest at the end
   - shows the storage needed per profile (from the package databases, ADR-039), progress,
     download speed and the log
@@ -141,16 +140,21 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
   prepared in the architecture (detection, package management) but **cannot be installed yet**
   (ADR-033).
 
-### Desktop (KDE applications)
+### Desktop (KDE Plasma 6)
 
-- **Desktop tab**: check and install packages (visible in the terminal); start, stop and restart
-  the session. Stopping ends all desktop processes.
-- **Software**:
-  - TigerVNC (Xvnc) with a built-in viewer
-  - Openbox as window manager and tint2 as taskbar
-  - Dolphin, Konsole, Kate and KDE System Settings in the Breeze style
-  - a D-Bus session bus without systemd
-  - software rendering (llvmpipe)
+- **Desktop tab**: check and install packages (visible in the terminal); choose the session; start,
+  stop and restart it. Stopping logs out of Plasma and then ends all desktop processes.
+- **KDE Plasma 6 session** (default, ADR-043), tested on the Linux host only:
+  - the real KWin (Wayland, virtual output, with Xwayland) and Plasma shell: panel, application
+    launcher, task manager, system tray, widgets, KRunner, window management
+  - Dolphin, Konsole, Kate and KDE System Settings, Breeze Dark by default
+  - started without systemd (`startplasma-wayland` with its own D-Bus session bus)
+  - software rendering with Mesa llvmpipe; `/dev/udmabuf`, which KWin needs for this and Android
+    does not provide, is emulated for KWin by a small preload library
+  - a small RFB bridge reads frames from KWin's screenshot interface and sends input through
+    KWin's EIS interface (libei); both are compiled inside the guest from source shipped in the app
+- **Openbox session** (fallback, not Plasma): TigerVNC (Xvnc), Openbox and tint2 with the same
+  KDE applications (ADR-030..032).
 - **Display and input**:
   - full screen; the resolution follows the window, with DPI scaling
   - touch, either direct or as a trackpad: long press or two-finger tap for right click,
@@ -158,8 +162,8 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
   - mouse and touchpad, physical keyboard with German QWERTZ
   - shared clipboard and an optional audio bridge (PulseAudio → app)
 - **Local only**: no TCP port, only a Unix socket with a random password per start.
-- **No Plasma shell** (Plasma panel, KWin) and no Discover: Plasma 6.8 needs a GPU render node
-  that Android does not give apps (ADR-032).
+- **Not available**: Discover (PackageKit/Flatpak), hardware acceleration (no `/dev/dri`), shared
+  clipboard and window-following resolution in the Plasma session.
 
 ### Performance profiles
 

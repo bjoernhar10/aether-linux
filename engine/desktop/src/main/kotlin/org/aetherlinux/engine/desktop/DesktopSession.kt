@@ -26,6 +26,15 @@ import org.aetherlinux.runtime.api.ProcessEvent
 import org.aetherlinux.runtime.linux.LinuxEnvironment
 import org.aetherlinux.runtime.proot.Binding
 
+/**
+ * Art der Desktop-Sitzung. PLASMA ist die echte KDE-Plasma-6-Sitzung (ADR-043); OPENBOX die
+ * einfache X11-Sitzung mit Openbox und tint2 (ADR-030..032) – ausdrücklich kein KDE Plasma.
+ */
+enum class DesktopSessionType(val key: String, val title: String) {
+    PLASMA("plasma", "KDE Plasma 6"),
+    OPENBOX("openbox", "Openbox (einfache Sitzung, kein Plasma)"),
+}
+
 /** Einstellungen, die beim Start der Sitzung gelten (Auflösung folgt danach per RFB). */
 data class DesktopOptions(
     val audio: Boolean = false,
@@ -35,6 +44,7 @@ data class DesktopOptions(
     val frameRate: Int = 30,
     /** Animationen der KDE-Anwendungen (kdeglobals AnimationDurationFactor). */
     val animations: Boolean = false,
+    val session: DesktopSessionType = DesktopSessionType.PLASMA,
 ) {
     init {
         require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
@@ -147,7 +157,8 @@ class DesktopSession(
     }
 
     /** Geordnet beenden; nach [grace] wird der Prozessbaum hart beendet. */
-    suspend fun stop(grace: Duration = 20.seconds) = lock.withLock {
+    /** [grace]: Plasma meldet sich geordnet ab (Skript: höchstens 10 s + 15 s). */
+    suspend fun stop(grace: Duration = 40.seconds) = lock.withLock {
         val running = job ?: return@withLock
         if (_state.value is DesktopState.Stopped) return@withLock
         _state.value = DesktopState.Stopping
@@ -213,8 +224,8 @@ class DesktopSession(
     private fun failureText(exit: Int?): String = when (exit) {
         2 -> "Display-Verzeichnis oder Passwort fehlt"
         3 -> "Desktop-Pakete fehlen – bitte zuerst installieren"
-        4 -> "X11-Autorisierung (xauth) fehlgeschlagen"
-        5 -> "TigerVNC (Xvnc) konnte nicht starten – siehe xvnc.log"
+        4 -> "X11-Autorisierung (xauth) oder Bau der Plasma-Hilfsprogramme fehlgeschlagen – siehe session.log"
+        5 -> "Anzeige-Server (Xvnc bzw. KWin/Plasma-Brücke) konnte nicht starten – siehe Desktop-Diagnose"
         null -> "Sitzung abgebrochen"
         else -> "Sitzung beendet mit Code $exit"
     } + (_log.value.lastOrNull()?.let { " ($it)" } ?: "")
@@ -236,8 +247,9 @@ class DesktopSession(
             append("DPI=").append(mode.dpi.coerceIn(48, 480)).append('\n')
             append("AUDIO=").append(if (options.audio) 1 else 0).append('\n')
             append("KEYMAP=").append(options.keymap).append('\n')
-        append("FPS=").append(options.frameRate).append('\n')
-        append("ANIMATIONS=").append(if (options.animations) 1 else 0).append('\n')
+            append("FPS=").append(options.frameRate).append('\n')
+            append("ANIMATIONS=").append(if (options.animations) 1 else 0).append('\n')
+            append("SESSION=").append(options.session.key).append('\n')
         }
     }
 }

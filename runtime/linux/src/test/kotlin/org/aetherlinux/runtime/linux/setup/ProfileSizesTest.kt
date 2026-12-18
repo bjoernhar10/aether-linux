@@ -48,11 +48,12 @@ class ProfileSizesTest {
     }
 
     @Test
-    fun `Desktop-Profil verspricht keine Plasma-Shell`() {
+    fun `Desktop-Profil enthält Plasma und die Openbox-Sitzung und nennt die Grenzen`() {
         val desktop = InstallProfile.DESKTOP
-        assertFalse(desktop.packages.any { it in setOf("plasma-desktop", "plasma-workspace", "kwin", "plasma-meta") })
-        assertTrue(desktop.limitations.any { "plasmashell" in it && "ADR-032" in it })
-        assertTrue(desktop.verificationChecks.any { "Xvnc" in it.script && "dolphin" in it.script })
+        assertTrue(desktop.packages.containsAll(listOf("plasma-desktop", "plasma-workspace", "kwin", "xorg-xwayland", "libei", "tigervnc", "openbox")))
+        assertFalse("plasma-meta" in desktop.packages)
+        assertTrue(desktop.limitations.any { "ADR-043" in it && "nicht getestet" in it })
+        assertTrue(desktop.verificationChecks.any { "kwin_wayland_wrapper" in it.script && "Xvnc" in it.script && "dolphin" in it.script })
     }
 
     @Test

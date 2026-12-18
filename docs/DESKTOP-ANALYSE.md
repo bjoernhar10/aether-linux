@@ -140,3 +140,24 @@ gemessene Paketgrößen gültig bleiben. Fehlt `qtdiag6`, installiert `qt6-tools
 ## 6. Noch notwendige Hardware-Tests
 
 Siehe [HARDWARE-TESTPLAN.md](HARDWARE-TESTPLAN.md), Block E, Zeilen E11–E14.
+
+## 7. Nachtrag 0.1.0-alpha.3: echte KDE-Plasma-Sitzung
+
+Die Desktop-Sitzung von alpha.2 war – wie in §1 beschrieben – **kein** KDE Plasma, sondern Openbox
+mit tint2 und KDE-Anwendungen. Ab alpha.3 startet standardmäßig die echte Plasma-6-Sitzung:
+
+- `kwin_wayland_wrapper --virtual --xwayland` mit Software-Rendering (llvmpipe). KWin bietet
+  diesen Weg nur mit `/dev/udmabuf` an; Android gibt Apps das Gerät nicht. `libaether-udmabuf.so`
+  bildet es nur für KWin/Xwayland nach (Duplikat des memfd, den KWin selbst anlegt).
+- `startplasma-wayland` ohne systemd (`startkderc`: `systemdBoot=false`), erst nachdem
+  `org.kde.KWinWrapper` am Sitzungsbus ist – sonst startet ein zweiter KWin und das Bild bleibt
+  schwarz.
+- `aether-plasma-bridge` liefert KWins Bild (ScreenShot2) und Eingaben (EIS/libei) als RFB über
+  `vnc.sock` an den unveränderten Viewer der App.
+- Programme aus einem Terminal-Tab nutzen Xwayland (`DISPLAY=:0`, `QT_QPA_PLATFORM=xcb`).
+- Die Openbox-Sitzung bleibt unter *Einstellungen → Desktop → Sitzung* wählbar und wird nirgends als
+  Plasma bezeichnet.
+
+Herleitung, Prüfung und offene Risiken: ADR-043 in [DECISIONS.md](DECISIONS.md). Hardware-Tests:
+[HARDWARE-TESTPLAN.md](HARDWARE-TESTPLAN.md) E15–E22. Die Desktop-Diagnose enthält dafür die
+Sitzungsart, die Plasma-Pakete, die gebauten Hilfsprogramme und das Ende von `bridge.log`.

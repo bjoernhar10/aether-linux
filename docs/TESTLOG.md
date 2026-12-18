@@ -762,3 +762,32 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
 - Nicht ausgeführt: alles auf dem Gerät, insbesondere der Start aus dem Desktop-Menü auf dem
   Tablet und die Phantom-Prozess-Grenze unter Last.
 
+
+### T-47 KDE Plasma 6 (0.1.0-alpha.3) – Host, nicht Zielgerät
+
+- Host: Arch Linux ARM aarch64 unter qemu-user, Host-PRoot mit den App-Parametern, kein GPU, kein
+  `/dev/udmabuf` (Kernel ohne `CONFIG_UDMABUF`). Pakete: Plasma 6.8.4, KWin 6.8.4, Qt 6.12.1,
+  Mesa 26.3.2, libei 1.6.0, xorg-xwayland 24.1.15.
+- Ohne Shim: `kwin_core: Found no render device!` → KWin beendet sich. Mit `libaether-udmabuf.so`:
+  „Chose /dev/udmabuf as the primary GPU“ (llvmpipe).
+- `aether-desktop session` mit `SESSION=plasma`: Hilfsprogramme im Gast gebaut, Sitzung bereit; es
+  laufen kwin_wayland, Xwayland, startplasma-wayland, plasma_session, ksmserver, kded6, plasmashell,
+  powerdevil, kactivitymanagerd, Portale, ksecretd – 30 Gastprozesse.
+- Per RFB (Python-Client und `DesktopEndToEndTest` mit dem RFB-Client der App): Panel in Breeze
+  Dark; Startmenü öffnet, Suche „kons“ → Konsole; Alt+Leertaste öffnet KRunner, „dolphin“ → Dolphin
+  in Breeze Dark; Maximieren über die Titelleiste; `äöüÄÖÜß@€µ{}[]|~` korrekt im Gast
+  (Keysyms über EIS).
+- Aus einem zweiten PRoot-Baum (wie ein Terminal-Tab): `DISPLAY=:0`, `xdpyinfo` 1280×800,
+  plasmashell am Sitzungsbus; `aether-desktop diagnose`: Konsole, Dolphin, Kate je Fenster nach
+  2–3 s, qtdiag6 Exit 0.
+- Abstrakte Sockets: KWin öffnet `@/tmp/.X11-unix/X0` und `X1`. Ein `bind`-Hook, der sie auf
+  Dateisystem-Sockets umlenkt, ließ Xwayland keine Verbindungen mehr annehmen (`xrdb` hing,
+  Backlog von `/tmp/.X11-unix/X0` voll) – verworfen, siehe ADR-043.
+- Beenden über die Stopp-Datei: 13–26 s, danach 0 Gastprozesse. Einmal erreichte die Abmeldung
+  das 10-s-Limit, danach griff TERM.
+- Openbox-Sitzung (`SESSION=openbox`) unverändert: `DesktopEndToEndTest` a–e grün (Socket 0600,
+  0 abstrakte Sockets, Passwortprüfung, Größenänderung, Tastatur, Zwischenablage in beide
+  Richtungen, 0 Restprozesse, Audio-Brücke). Neu f (Plasma): grün, Beenden nach 13 s.
+- Vollbuild `test lint assembleDebug`: grün; Lint unverändert bis auf die alte `UseKtx`-Stelle.
+- Nicht ausgeführt: alles auf dem Gerät; Skalierung ≠ 1 nur im Code (`native-resolution`, logische
+  EIS-Koordinaten), nicht im Test; Touch über EIS; Leistung.

@@ -109,40 +109,46 @@ Sessions keep running when you switch sections or move the app to the background
 notification shows that Aether Linux is active. **Dateien** (files) lets you browse the guest file system
 and import or export files through the Android file picker.
 
-## 4. Install the KDE applications desktop
+## 4. Install the KDE Plasma desktop
 
-What you get: **KDE applications on Openbox**, shown through a built-in VNC viewer:
+What you get, shown through the app's built-in viewer:
 
-- Dolphin (files), Konsole (terminal), Kate (editor), KDE System Settings, Breeze style
-- Openbox window manager and tint2 taskbar
-- TigerVNC (`Xvnc`) as X server, software rendering (llvmpipe)
+- **KDE Plasma 6** (default): the real KWin window manager and Plasma shell with panel,
+  application launcher, task manager, system tray, widgets and KRunner (Alt+Space), plus
+  Dolphin, Konsole, Kate and System Settings, in **Breeze Dark**. Plasma runs on a virtual screen
+  and is rendered by the CPU (llvmpipe), because Android gives apps no GPU access (ADR-043).
+  It has been tested on a Linux host, **not yet on an Android device**.
+- **Openbox (simple session, not Plasma)**: the same KDE applications with the Openbox window
+  manager and a tint2 taskbar on TigerVNC. Choose it in the desktop settings ("Sitzung") if
+  Plasma does not work on your device.
 
-What you do **not** get: the **Plasma shell** (plasmashell panel and desktop), **KWin** and
-Discover. Current Plasma (6.8) requires Wayland and a GPU render node, which Android does not
-give to apps; under PRoot this cannot work (ADR-032). Aether Linux does not pretend otherwise.
+What you do **not** get: Discover and Flatpak (use pacman), hardware acceleration.
 
 Installation:
 
-1. Either choose the **KDE-Desktop** profile in the wizard, or later open **Desktop** →
-   "Desktop installieren". The package installation is shown in a terminal.
-2. Tap "Desktop starten". The session starts in the background and the viewer opens.
+1. Either choose the **KDE Plasma Desktop** profile in the wizard, or later open **Desktop** →
+   "Desktop installieren". The package installation (about 750 MB download) is shown in a terminal.
+2. Tap "KDE Plasma 6 starten". On the first start the session compiles two small helper programs
+   (a few seconds to a minute) and sets Breeze Dark; then the viewer opens.
 
-The desktop is not reachable from the network: Xvnc listens only on a Unix socket inside the
-app, with a new random password for every start.
+The desktop is not reachable from the network: the viewer connects only through a Unix socket
+inside the app (mode 0600), with a new random password for every start.
 
 ## 5. Use the desktop
 
 - **Mouse and keyboard**: work as on a PC; the German QWERTZ layout is supported.
 - **Touch**: choose direct touch or trackpad mode. Long press or two-finger tap = right click,
   two fingers = scroll, pinch = zoom.
-- **Resolution**: follows the app window, with DPI scaling. The upper limit and frame rate
+- **Resolution**: follows the app window, with DPI scaling. In the Plasma session the size is set
+  when the session starts; after rotating the tablet or resizing the window, restart the session. The upper limit and frame rate
   depend on the performance profile ("Einstellungen" → "Leistung"): Battery Saver (1280×800, 15 fps),
   Balanced (default, 1920×1200, 30 fps), Performance (screen resolution, 60 fps). The actual
   savings on a device have not been measured yet.
-- **Clipboard** is shared in both directions. **Audio** can be forwarded to Android
+- **Clipboard** is shared in both directions in the Openbox session only. **Audio** can be forwarded to Android
   (PulseAudio → app); enable it in the desktop settings.
-- **Stopping**: "Desktop beenden" ends all desktop processes. Unsaved work in desktop apps is
-  lost, as on a PC that is switched off.
+- **Stopping**: "Desktop beenden" first asks Plasma to log out, then ends all desktop processes
+  after a few seconds. Save your work before stopping.
+- **Programs from a terminal tab** (for example `dolphin &`) open in the running desktop.
 
 ## 6. Backups and restore
 
@@ -176,7 +182,9 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 - Linux programs have the same rights as the app: they can read and change all instances and
   backups. Only run software you would trust as an Android app.
 - Android may kill processes when more than 32 child processes run in total (phantom process
-  limit). A desktop session plus several terminals can come close to this.
+  limit). A Plasma session alone has about 30 processes; with terminals it can pass the limit.
+  On Android 14 and later you can switch the limit off in the developer options ("Disable child
+  process restrictions"). If Plasma parts disappear, try this or use the Openbox session.
 - Ports below 1024 cannot be bound; guest servers listen on `127.0.0.1` by default.
 - Graphics are software-rendered; 3D programs and video are slow.
 - Only Arch Linux ARM can be installed for now.

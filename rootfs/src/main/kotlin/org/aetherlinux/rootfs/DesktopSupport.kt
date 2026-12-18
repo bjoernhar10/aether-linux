@@ -1,8 +1,8 @@
 package org.aetherlinux.rootfs
 
 /**
- * Gast-Hilfsprogramm der Desktop-Sitzung (ADR-030..032): startet TigerVNC
- * (Xvnc, nur Unix-Socket), den D-Bus-Sitzungsbus ohne systemd, Openbox,
+ * Gast-Hilfsprogramm der Desktop-Sitzung: KDE Plasma 6 (ADR-043) oder die
+ * Openbox-Sitzung (ADR-030..032) mit TigerVNC (Xvnc, nur Unix-Socket), D-Bus ohne systemd, Openbox,
  * tint2 und – optional – die Audio-Brücke. Der Quelltext liegt als Ressource
  * `aether-desktop.sh` neben dieser Klasse.
  */
@@ -27,9 +27,18 @@ object DesktopSupport {
         |fi
         |""".trimMargin()
 
-    val GUEST_SCRIPT: String by lazy {
-        val stream = DesktopSupport::class.java.getResourceAsStream("aether-desktop.sh")
-            ?: error("aether-desktop.sh fehlt in den Ressourcen")
-        stream.use { it.readBytes().toString(Charsets.UTF_8) }
+    val GUEST_SCRIPT: String by lazy { resource("aether-desktop.sh") }
+
+    /**
+     * Quelltexte der Plasma-Hilfsprogramme (ADR-043), im Gast gebaut von
+     * `aether-desktop`: Gastpfad → Inhalt.
+     */
+    val PLASMA_SOURCES: Map<String, String> by lazy {
+        listOf("aether-udmabuf.c", "aether-plasma-bridge.c").associate { "usr/local/share/aether/${'$'}it" to resource(it) }
+    }
+
+    private fun resource(name: String): String {
+        val stream = DesktopSupport::class.java.getResourceAsStream(name) ?: error("${'$'}name fehlt in den Ressourcen")
+        return stream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 }

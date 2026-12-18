@@ -49,6 +49,7 @@ import org.aetherlinux.desktop.TouchMode
 import org.aetherlinux.engine.desktop.DesktopCheck
 import org.aetherlinux.engine.desktop.DesktopOptions
 import org.aetherlinux.engine.desktop.DesktopState
+import org.aetherlinux.engine.desktop.DesktopSessionType
 import org.aetherlinux.engine.desktop.DisplayMode
 import org.aetherlinux.engine.desktop.DisplayModeCalculator
 import org.aetherlinux.instance.Instance
@@ -120,7 +121,7 @@ fun DesktopScreen(
                         instance.id,
                         linux.defaultUser(instance),
                         modeFor(widthPx, heightPx),
-                        DesktopOptions(audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations),
+                        DesktopOptions(audio = s.audio, keymap = s.keymap, frameRate = s.frameRate, animations = s.animations, session = s.session),
                     )
                 },
             )
@@ -237,7 +238,7 @@ private fun ControlPane(
                 if (check == null) checkError = "Prüfung lieferte kein Ergebnis"
                 if (launchRequest == target.id) {
                     onLaunchHandled()
-                    if (check?.installed == true && (state == DesktopState.Stopped || state is DesktopState.Failed)) onStart(target)
+                    if (check?.installed(settings.session) == true && (state == DesktopState.Stopped || state is DesktopState.Failed)) onStart(target)
                 }
             } catch (e: Exception) {
                 checkError = e.message ?: e.javaClass.simpleName
@@ -255,9 +256,14 @@ private fun ControlPane(
     ) {
         Text("Desktop", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "KDE-Anwendungen (Dolphin, Konsole, Kate, Systemeinstellungen) in einer X11-Sitzung mit " +
-                "TigerVNC, Openbox und tint2. Der Bildschirm wird per Software gerendert (llvmpipe); " +
-                "der VNC-Server ist nur über einen privaten Unix-Socket der App erreichbar.",
+            when (settings.session) {
+                DesktopSessionType.PLASMA ->
+                    "KDE Plasma 6: KWin (Wayland, mit Xwayland), Plasma-Shell mit Taskleiste, Startmenü, KRunner, " +
+                        "Systemeinstellungen, Dolphin, Konsole und Kate. Ohne GPU-Zugriff rendert KWin per Software (llvmpipe)."
+                DesktopSessionType.OPENBOX ->
+                    "Einfache X11-Sitzung mit TigerVNC, Openbox und tint2 – kein KDE Plasma. KDE-Anwendungen laufen als " +
+                        "einzelne Programme. Software-Rendering (llvmpipe)."
+            } + " Das Bild ist nur über einen privaten Unix-Socket der App erreichbar.",
             style = MaterialTheme.typography.bodyMedium,
         )
         if (instances.isEmpty()) {
@@ -284,8 +290,8 @@ private fun ControlPane(
                     }
                     checkError != null -> Text("Prüfung fehlgeschlagen: $checkError", color = MaterialTheme.colorScheme.error)
                     c == null -> Unit
-                    c.installed -> Text("Desktop-Pakete installiert" + (c.tigerVnc?.let { " ($it)" } ?: ""))
-                    else -> Text("Es fehlen: ${c.missing.joinToString(", ")}")
+                    c.installed(settings.session) -> Text("Pakete für ${settings.session.title} installiert")
+                    else -> Text("${settings.session.title} – es fehlen: ${c.missingFor(settings.session).joinToString(", ")}")
                 }
                 if (c != null) {
                     Text(
@@ -297,7 +303,7 @@ private fun ControlPane(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onInstall(target.id, manager.installScript(settings.audio)) }) {
-                        Text(if (c?.installed == true) "Pakete aktualisieren" else "Desktop installieren")
+                        Text(if (c?.installed(settings.session) == true) "Pakete aktualisieren" else "Desktop installieren")
                     }
                     TextButton(onClick = ::runCheck, enabled = !checking) { Text("Erneut prüfen") }
                 }
@@ -322,8 +328,8 @@ private fun ControlPane(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { onStart(target) },
-                        enabled = check?.installed == true && (state == DesktopState.Stopped || state is DesktopState.Failed),
-                    ) { Text("Desktop starten") }
+                        enabled = check?.installed(settings.session) == true && (state == DesktopState.Stopped || state is DesktopState.Failed),
+                    ) { Text("${settings.session.title} starten") }
                     if (state == DesktopState.Starting) OutlinedButton(onClick = manager::stop) { Text("Abbrechen") }
                 }
                 if (log.isNotEmpty() && state !is DesktopState.Running) {
@@ -354,6 +360,12 @@ private fun SettingsCard(store: DesktopSettingsStore) {
 fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Modifier) {
     val settings by store.settings.collectAsStateWithLifecycle()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Sitzung", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DesktopSessionType.entries.forEach { t ->
+                FilterChip(selected = settings.session == t, onClick = { store.update { it.copy(session = t) } }, label = { Text(t.title) })
+            }
+        }
         Text("Skalierung (DPI)", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DesktopSettings.SCALE_CHOICES.forEach { s ->

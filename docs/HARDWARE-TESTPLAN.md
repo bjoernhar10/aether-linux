@@ -96,6 +96,14 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E12 | Dieselben Programme aus dem Menü „Aether Linux“ und der tint2-Leiste starten; Zeit bis zum Fenster notieren | Fenster erscheinen – falls nicht: E13 |
 | E13 | Bei laufendem Desktop: *Einstellungen → Diagnosebericht exportieren* (dauert bis zu einige Minuten; Fenster öffnen und schließen sich kurz) | Abschnitt „Desktop-Diagnose“ mit Starttest für xterm, Konsole, Dolphin, Kate, qtdiag6 – **Bericht bitte zurückschicken** |
 | E14 | Optional vorher als root `pacman -S xterm xorg-xwininfo`, dann E13 wiederholen | Starttest prüft auch Fenster und xterm (trennt X11- von Qt-Fehlern) |
+| E15 | Ab 0.1.0-alpha.3: *Desktop → Pakete aktualisieren* (lädt Plasma, ≈ 750 MB), dann „KDE Plasma 6 starten“; Zeit bis zum Bild notieren | Plasma-Desktop in Breeze Dark mit Leiste unten. Falls nicht: Fehlertext, dann E13 (Abschnitt „Plasma-Brücke“ und Protokolle) |
+| E16 | Startmenü antippen, „Konsole“ suchen und starten; Alt+Leertaste (KRunner), „dolphin“ | Fenster erscheinen mit Taskleisteneintrag |
+| E17 | Fenster verschieben, maximieren, minimieren, über die Taskleiste wiederholen; zwei Fenster gleichzeitig | Fensterverwaltung wie am PC |
+| E18 | In Konsole `äöüß€@{}` tippen (Hardware-Tastatur, Layout de) | Zeichen erscheinen korrekt |
+| E19 | Systemeinstellungen öffnen; ein Widget auf den Desktop ziehen; Uhr/Systemabschnitt antippen | Funktioniert, keine Abstürze |
+| E20 | Bei laufendem Plasma die Prozesszahl in der Desktop-Diagnose (E13) ablesen; 10 min benutzen | Keine verschwundenen Plasma-Teile. Falls doch: Entwickleroptionen → „Einschränkungen für untergeordnete Prozesse deaktivieren“, erneut testen |
+| E21 | „Beenden“ in der Desktop-Leiste; Zeit bis „Beendet“ notieren | Höchstens 40 s, danach keine Desktop-Prozesse |
+| E22 | *Einstellungen → Desktop → Sitzung: Openbox*, starten | Openbox-Sitzung wie in alpha.2 (Rückfall bleibt nutzbar) |
 
 ## F – Maus, Touchpad, Touch
 
