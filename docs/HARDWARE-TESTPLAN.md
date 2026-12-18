@@ -141,6 +141,26 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E42 | Desktop beenden, 10 s warten | Übersicht: „Linux: Desktop“ verschwindet; Terminals laufen weiter |
 | E43 | Diagnosebericht exportieren | Abschnitt „Ressourcen, Prozesse und Beendigungen“ mit Prozessliste vorhanden |
 
+### Audio und Anwendungen (0.2.0-alpha.1, ADR-047)
+
+| Nr. | Schritt | Erwartet |
+|---|---|---|
+| E44 | Desktop → *Audio-Brücke* an, Desktop starten, in Konsole `pacman -S --needed sox`, dann `play -n synth 3 sine 440` | Ton aus dem Lautsprecher; Verzögerung subjektiv notieren |
+| E45 | Lautstärketasten des Tablets während E44 | Medienlautstärke ändert sich, Ton wird lauter/leiser |
+| E46 | Lautsprecherknopf in der Leiste (Ton aus/an) während Wiedergabe | stumm bzw. wieder hörbar; Programme laufen weiter |
+| E47 | Kabelkopfhörer einstecken, E44 wiederholen, dann abziehen | Ton im Kopfhörer; nach dem Abziehen Linux-Ton stumm (kein Ton aus dem Lautsprecher) |
+| E48 | Bluetooth-Kopfhörer verbinden, E44 wiederholen, dann trennen | Ton über Bluetooth (mit spürbarer Verzögerung möglich); nach dem Trennen stumm |
+| E49 | Firefox installieren (E52), YouTube-Video 2 min abspielen | Ton ohne Aussetzer? Aussetzer zählen |
+| E50 | *Mikrofon an Linux weitergeben* an | Android fragt nach der Mikrofonberechtigung; „Ablehnen“ → Schalter bleibt aus |
+| E51 | Berechtigung erteilen, Desktop neu starten, Konsole: `parecord -d aether_mic /tmp/m.wav` 5 s sprechen, `paplay /tmp/m.wav` | eigene Stimme hörbar; Android zeigt das Mikrofonsymbol |
+| E52 | Desktop-Seite → *Anwendungen* → Firefox *Installieren* | Fortschritt (Herunterladen, Installieren) sichtbar, danach „Installiert“; Dauer notieren |
+| E53 | Firefox *Starten* bei beendetem Desktop | Desktop startet automatisch, danach öffnet Firefox |
+| E54 | Leiste → *Anwendungen* → Kate, Dolphin, Firefox starten | Fenster öffnen sich in Plasma; Startprotokoll im Menü |
+| E55 | Chromium installieren und starten | Startet Chromium? Wenn nicht: Startprotokoll (Sandbox-Meldung) notieren – Aether schaltet die Sandbox nicht ab |
+| E56 | LibreOffice, GIMP, Krita, FileZilla installieren und je einmal starten | Startet / startet nicht, Zeit bis zum Fenster, Speicherbedarf laut Übersicht |
+| E57 | FileZilla *Entfernen* → Bestätigungsdialog → *Entfernen* | Rückfrage erscheint; danach „Verfügbar“, Protokoll ohne Fehler |
+| E58 | Installation mit ausgeschaltetem WLAN | Fehlermeldung mit pacman-Grund (z. B. „failed retrieving file“), App bleibt bedienbar |
+
 ## F – Maus, Touchpad, Touch
 
 | Nr. | Schritt | Erwartet |

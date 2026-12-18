@@ -25,8 +25,8 @@ The project documentation in `docs/`, `ARCHITECTURE.md`, `ROADMAP.md`, `SECURITY
 
 ## Download
 
-**Current version: 0.1.0-alpha.6** (test build, not published; see the
-[release document](docs/releases/0.1.0-alpha.6.md) for known issues and what is still
+**Current version: 0.2.0-alpha.1** (test build, not published; see the
+[release document](docs/releases/0.2.0-alpha.1.md) for known issues and what is still
 unconfirmed, and the [hardware test plan](docs/HARDWARE-TESTPLAN.md), which needs no ADB).
 
 No release has been published yet. Releases will appear on the GitHub Releases page with a signed
@@ -168,7 +168,14 @@ Ctrl + left Alt + 1…6 switches sections, Tab moves focus, right-click opens co
   - touch, either direct or as a trackpad: long press or two-finger tap for right click,
     two-finger scroll, zoom
   - mouse and touchpad, physical keyboard with German QWERTZ
-  - shared clipboard and an optional audio bridge (PulseAudio → app)
+  - shared clipboard
+- **Audio** (optional, ADR-047): PulseAudio → private FIFO → Android AudioTrack (low latency,
+  media volume, headphones and Bluetooth through Android, mute); optional microphone only with
+  Android's permission
+- **Applications** (ADR-047): install, remove and start Dolphin, Konsole, Kate, Firefox, Chromium,
+  LibreOffice, GIMP, Krita and FileZilla from the official Arch Linux ARM repositories, with
+  progress and logs; start any graphical program found in `.desktop` files (the desktop starts
+  if needed). No VS Code / Code - OSS (no aarch64 package)
 - **Local only**: no TCP port, only a Unix socket with a random password per start.
 - **Not available**: Discover (PackageKit/Flatpak), hardware acceleration through `/dev/dri`.
 

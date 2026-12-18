@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import org.aetherlinux.desktop.AppManager
 import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.desktop.DesktopSettings
 import org.aetherlinux.desktop.DesktopSettingsStore
@@ -52,6 +53,7 @@ import org.aetherlinux.ui.theme.AetherIcons
 @Composable
 internal fun ViewerPane(
     manager: DesktopManager,
+    apps: AppManager,
     active: DesktopManager.Active,
     settings: DesktopSettings,
     settingsStore: DesktopSettingsStore,
@@ -104,6 +106,8 @@ internal fun ViewerPane(
                     if (fullscreen) AetherIcons.FullscreenExit else AetherIcons.Fullscreen,
                     if (fullscreen) "Fenster" else "Vollbild",
                 ) { onFullscreenChange(!fullscreen) }
+
+                ToolMenu(AetherIcons.Apps, "Anwendungen") { close -> AppsMenuContent(apps, manager, active, close) }
 
                 ToolMenu(AetherIcons.Keyboard, "Tastatur") { close ->
                     DropdownMenuItem(text = { Text("Bildschirmtastatur ein/aus") }, onClick = { close(); view?.toggleSoftKeyboard() })

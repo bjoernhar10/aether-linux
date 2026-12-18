@@ -227,6 +227,7 @@ fun AetherApp(container: AppContainer) {
             )
             Destination.DESKTOP -> DesktopScreen(
                 manager = container.desktopManager,
+                apps = container.appManager,
                 settingsStore = container.desktopSettings,
                 instances = container.instanceRepository,
                 linux = container.linuxManager,

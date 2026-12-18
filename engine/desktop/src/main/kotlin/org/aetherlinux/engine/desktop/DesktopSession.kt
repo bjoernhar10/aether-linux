@@ -69,6 +69,8 @@ data class DesktopOptions(
     val indexing: Boolean = false,
     /** Plasma ohne Barrierefreiheits-, Energie- und Tray-Proxy-Dienste (ADR-046). */
     val slimServices: Boolean = true,
+    /** Android-Mikrofon als PulseAudio-Quelle (nur mit [audio] und RECORD_AUDIO, ADR-047). */
+    val microphone: Boolean = false,
 ) {
     init {
         require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
@@ -120,6 +122,32 @@ class DesktopSession(
 
     val socketFile: File get() = File(displayDirectory, SOCKET)
     val audioFifo: File get() = File(displayDirectory, AUDIO_FIFO)
+    val micFifo: File get() = File(displayDirectory, MIC_FIFO)
+
+    /**
+     * Startet eine installierte Anwendung in der laufenden Sitzung (ADR-047): legt eine
+     * Anforderung mit der .desktop-ID an, die das Gast-Skript liest. False ohne laufende Sitzung
+     * oder bei ungültiger ID.
+     */
+    fun requestLaunch(desktopId: String): Boolean {
+        if (!DESKTOP_ID.matches(desktopId) || _state.value !is DesktopState.Running) return false
+        val dir = File(displayDirectory, LAUNCH_DIR).toPath()
+        Files.createDirectories(dir)
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+        val tmp = Files.createTempFile(dir, "req", ".tmp")
+        Files.write(tmp, desktopId.toByteArray())
+        // Umbenennen ist atomar: das Skript sieht nur vollständige *.req-Dateien.
+        Files.move(tmp, dir.resolve(tmp.fileName.toString().removeSuffix(".tmp") + ".req"), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        return true
+    }
+
+    /** Ausgabe der zuletzt gestarteten Instanz einer Anwendung (letzte Zeilen), null = keine. */
+    fun launchLog(desktopId: String, lines: Int = 40): List<String>? {
+        if (!DESKTOP_ID.matches(desktopId)) return null
+        val f = File(File(displayDirectory, APP_LOG_DIR), "$desktopId.log")
+        if (!f.isFile) return null
+        return runCatching { f.readLines().takeLast(lines) }.getOrNull()
+    }
 
     init {
         require(displayDirectory.isAbsolute) { "display directory must be absolute" }
@@ -237,7 +265,8 @@ class DesktopSession(
         val dir = displayDirectory.toPath()
         Files.createDirectories(dir)
         Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
-        listOf(READY, STOP, SOCKET, AUDIO_FIFO).forEach { File(displayDirectory, it).delete() }
+        listOf(READY, STOP, SOCKET, AUDIO_FIFO, MIC_FIFO).forEach { File(displayDirectory, it).delete() }
+        File(displayDirectory, LAUNCH_DIR).deleteRecursively() // keine alten Anforderungen
         writePrivate(PASSWORD, VncAuth.obfuscatedPasswordFile(pw))
         writePrivate(CONFIG, sessionConfig(mode, options).toByteArray())
     }
@@ -278,8 +307,14 @@ class DesktopSession(
         const val CONFIG = "session.conf"
         const val XAUTHORITY = "xauthority"
         const val AUDIO_FIFO = "audio.fifo"
+        const val MIC_FIFO = "mic.fifo"
+        const val LAUNCH_DIR = "launch"
+        const val APP_LOG_DIR = "apps"
         private const val MAX_LOG = 200
         private val READY_TIMEOUT = 5.minutes
+
+        /** Gleiche Regel wie im Gast-Skript (launch_pending). */
+        val DESKTOP_ID = Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\\.desktop")
 
         /** Inhalt von `session.conf`; das Gast-Skript liest nur geprüfte Schlüssel. */
         fun sessionConfig(mode: DisplayMode, options: DesktopOptions): String = buildString {
@@ -295,6 +330,7 @@ class DesktopSession(
             append("EFFECTS=").append(options.effects.key).append('\n')
             append("INDEXING=").append(if (options.indexing) 1 else 0).append('\n')
             append("SERVICES=").append(if (options.slimServices) "minimal" else "full").append('\n')
+            append("MIC=").append(if (options.audio && options.microphone) 1 else 0).append('\n')
         }
     }
 }

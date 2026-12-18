@@ -859,3 +859,36 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
 - Nicht ausgeführt: alles auf Android (Phantom-Process-Killer, LMK, Exit-Gründe, PSS-, Swap- und
   Prozesswerte der Übersicht, Wirkung der Profile auf Akku und Bildrate). Der 5-Minuten-Startabbruch
   und die Restprozess-Bereinigung der App sind nur durch Code und Unit-Test belegt, nicht end-to-end.
+
+### T-51 Audio, Mikrofon, Anwendungsverwaltung, App-Start (0.2.0-alpha.1) – Host, nicht Zielgerät
+
+- Paketdatenbank Arch Linux ARM (aarch64) geprüft: dolphin, konsole, kate, firefox 162.0.1,
+  chromium 159, libreoffice-fresh 26.8.3, gimp 3.2.8, krita 6.0.5, filezilla 3.72.1 vorhanden;
+  `code`, `code-oss`, `vscodium`, `electron` nicht vorhanden. Statusskript der App im Gast:
+  alle neun als verfügbar, dolphin/konsole/kate als installiert erkannt.
+- Installation wie in der App (`pacman -Syu --needed --noconfirm filezilla`, als root unter PRoot,
+  qemu-user, ohne TTY): Exit 0, 14 Pakete, 15 MiB Download. Die Ausgabe ohne TTY enthält keine
+  „(i/n)“-Zähler, sondern „Packages (14)“ und je Paket „x downloading...“/„installing x...“ – der
+  Fortschrittsparser wurde daraufhin angepasst (Unit-Test mit dieser Ausgabe).
+  Entfernen (`pacman -Rns --noconfirm filezilla`): Exit 0, alle 14 Pakete entfernt, `.desktop` weg.
+- Manuelle Plasma-Sitzung mit `AUDIO=1 MIC=1`: `audio.fifo` und `mic.fifo` angelegt; Standard-Senke
+  `aether`, Standard-Quelle `aether_mic`. Mikrofon: Host schrieb 440-Hz-Ton nicht blockierend in
+  `mic.fifo`, `parec -d aether_mic` nahm 796800 Byte in 8 s auf; ohne Leser wurde verworfen (kein
+  Blockieren). Ausgabe: `pacat` → 1 MB aus `audio.fifo` gelesen. Im Leerlauf `SUSPENDED`.
+- Startanforderungen: `../evil.desktop` verworfen („Ungültige Startanforderung“), `nicht-da.desktop`
+  → Protokoll „ist nicht installiert“, `org.kde.kate.desktop` gestartet (Kate-Prozess in der Sitzung).
+  `filezilla.desktop` stürzte im Host-Test ab: glycin (Bildlader von GTK) startete bwrap, das mit
+  Root-Capabilities des Test-Containers „Unexpected capabilities“ meldete. Mit entzogenen
+  Capabilities (`setpriv --bounding-set=-all`, wie eine Android-App) meldet bwrap „Creating new
+  namespace failed“, glycin lädt laut eigener Meldung ohne Sandbox, FileZilla öffnet seine Fenster
+  („Welcome to FileZilla“ per `xwininfo`). Nach dem Sitzungsende FIFOs und `launch/` entfernt.
+- `DesktopEndToEndTest` 6/6 grün. Test e angepasst: mit `module-suspend-on-idle` fließt nur während
+  der Wiedergabe (471 KiB in 25 s bei 1 s Rauschen, vorher Dauerstrom aus Stille); Test f startet
+  zusätzlich Kate über `requestLaunch` (läuft) und prüft, dass eine ungültige ID abgelehnt wird.
+  Erster Lauf scheiterte an der alten Erwartung in e (f nur als Folgefehler).
+- Unit-Tests: Katalog/Status/Skripte und pacman-Fortschritt (`AppCatalogTest`), `.desktop`-Parser
+  inkl. Symlink und Hidden-Überschreibung (`DesktopEntriesTest`), `MIC=` und Desktop-IDs
+  (`DesktopSessionConfigTest`), Puffergröße (`BufferTunerTest`). Lint ohne neue Warnungen.
+- Nicht ausgeführt: alles auf Android (AudioTrack/AudioRecord, Latenz, Lautstärketasten,
+  Kopfhörer, Bluetooth, BECOMING_NOISY, Berechtigungsdialog, UI der Anwendungsverwaltung),
+  Installation von Firefox/Chromium/LibreOffice/GIMP/Krita (Größe), Start von Chromium.

@@ -52,6 +52,8 @@ data class DesktopSettings(
     /** Desktop-Größe folgt dem Fenster (RFB SetDesktopSize). */
     val dynamicResolution: Boolean = true,
     val audio: Boolean = false,
+    /** Android-Mikrofon als Linux-Eingang (nur mit Audio und erteilter RECORD_AUDIO-Berechtigung). */
+    val microphone: Boolean = false,
     val touchMode: TouchMode = TouchMode.DIRECT,
     val keymap: String = "de",
     /** Höchste Bildrate der VNC-Übertragung (Xvnc `-FrameRate`). */
@@ -78,7 +80,7 @@ data class DesktopSettings(
 ) {
     /** Einstellungen, die beim Start der Sitzung gelten. */
     fun options() = DesktopOptions(
-        audio = audio, keymap = keymap, frameRate = frameRate, animations = animations, session = session, render = renderBackend,
+        audio = audio, microphone = microphone, keymap = keymap, frameRate = frameRate, animations = animations, session = session, render = renderBackend,
         effects = effects, indexing = indexing, slimServices = slimServices,
     )
 
@@ -117,6 +119,7 @@ class DesktopSettingsStore(context: Context) {
             .putString("resolution", next.resolution.name)
             .putBoolean("dynamicResolution", next.dynamicResolution)
             .putBoolean("audio", next.audio)
+            .putBoolean("microphone", next.microphone)
             .putString("touchMode", next.touchMode.name)
             .putString("keymap", next.keymap)
             .putInt("frameRate", next.frameRate)
@@ -141,6 +144,7 @@ class DesktopSettingsStore(context: Context) {
             resolution = enumOr(prefs.getString("resolution", null), d.resolution),
             dynamicResolution = prefs.getBoolean("dynamicResolution", d.dynamicResolution),
             audio = prefs.getBoolean("audio", d.audio),
+            microphone = prefs.getBoolean("microphone", d.microphone),
             touchMode = enumOr(prefs.getString("touchMode", null), d.touchMode),
             keymap = prefs.getString("keymap", null) ?: d.keymap,
             frameRate = prefs.getInt("frameRate", d.frameRate)

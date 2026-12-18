@@ -141,6 +141,11 @@ object AetherIcons {
 
     val Stop = icon("Stop") { roundRect(6f, 6f, 12f, 12f, 2f) }
 
+    val Apps = icon("Apps") {
+        roundRect(4f, 4f, 7f, 7f, 1.5f); roundRect(13f, 4f, 7f, 7f, 1.5f)
+        roundRect(4f, 13f, 7f, 7f, 1.5f); roundRect(13f, 13f, 7f, 7f, 1.5f)
+    }
+
     val Play = icon("Play") {
         moveTo(7.5f, 4.8f); lineTo(19f, 12f); lineTo(7.5f, 19.2f); close()
     }

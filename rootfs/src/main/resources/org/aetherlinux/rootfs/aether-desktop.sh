@@ -31,6 +31,8 @@
 #   stop          Anforderung zum geordneten Beenden
 #   ready         von diesem Skript geschrieben, sobald der VNC-Socket bereit ist
 #   audio.fifo    PCM-Daten der Audio-Brücke (nur mit AUDIO=1)
+#   mic.fifo      Mikrofon der App (nur mit AUDIO=1 und MIC=1)
+#   launch/*.req  Startanforderungen der App: je Datei eine .desktop-ID (ADR-047)
 set -u
 
 D="${AETHER_DISPLAY_DIR:-/run/aether-display}"
@@ -44,7 +46,7 @@ log() { printf '[aether-desktop] %s\n' "$*" >&2; }
 
 # ---- Konfiguration (kein "source": nur geprüfte Schlüssel und Werte) ----------
 WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software FPS=30 ANIMATIONS=0 SESSION=openbox
-EFFECTS=reduced INDEXING=0 SERVICES=minimal
+EFFECTS=reduced INDEXING=0 SERVICES=minimal MIC=0
 read_config() {
     local file="$D/session.conf" key value
     [ -f "$file" ] || return 0
@@ -62,6 +64,7 @@ read_config() {
             EFFECTS) [[ "$value" =~ ^(off|reduced|full)$ ]] && EFFECTS="$value" ;;
             INDEXING) [[ "$value" =~ ^[01]$ ]] && INDEXING="$value" ;;
             SERVICES) [[ "$value" =~ ^(minimal|full)$ ]] && SERVICES="$value" ;;
+            MIC) [[ "$value" =~ ^[01]$ ]] && MIC="$value" ;;
         esac
     done < "$file"
     [ "$WIDTH" -ge 320 ] && [ "$WIDTH" -le 8192 ] || WIDTH=1280
@@ -439,11 +442,17 @@ publish_environment() {
 # WirePlumber lief ohne systemd/logind dauerhaft mit 100 % CPU (ADR-030).
 start_audio() {
     local i conf="$D/pulse.pa"
-    rm -f "$D/audio.fifo"
+    rm -f "$D/audio.fifo" "$D/mic.fifo"
+    # Pipe-Sink: feste Latenz 21 ms (PIPE_BUF); suspend-on-idle lässt die App ohne Ton pausieren.
     {
         echo "load-module module-native-protocol-unix auth-cookie-enabled=1"
         echo "load-module module-pipe-sink file=$D/audio.fifo sink_name=aether format=s16le rate=48000 channels=2 use_system_clock_for_timing=yes sink_properties=device.description=Aether-Audio"
         echo "set-default-sink aether"
+        if [ "$MIC" = 1 ]; then
+            echo "load-module module-pipe-source file=$D/mic.fifo source_name=aether_mic format=s16le rate=48000 channels=1 source_properties=device.description=Android-Mikrofon"
+            echo "set-default-source aether_mic"
+        fi
+        echo "load-module module-suspend-on-idle timeout=1"
     } > "$conf"
     pulseaudio -n -F "$conf" --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
         --realtime=no --high-priority=no --log-target=stderr >> "$D/audio.log" 2>&1 &
@@ -476,15 +485,48 @@ shutdown_session() {
     done
     [ -n "$SESSION_PID" ] && kill -KILL "$SESSION_PID" 2>/dev/null
     [ -n "$XVNC_PID" ] && kill -KILL "$XVNC_PID" 2>/dev/null
-    rm -f "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/pulse.pa" "$D/session.pid" \
+    rm -rf "$D/ready" "$D/vnc.sock" "$D/stop" "$D/audio.fifo" "$D/mic.fifo" "$D/pulse.pa" "$D/session.pid" "$D/launch" \
         "$STATE_DIR/env" "$STATE_DIR/xauthority"
     [ -n "$XVNC_PID" ] && rm -f "/tmp/.X${DISPLAY_NUMBER}-lock" "/tmp/.X11-unix/X${DISPLAY_NUMBER}"
 }
 
 # Wartet auf das Ende der Sitzung oder die Stop-Anforderung der App.
+# ---- Programme aus der App starten (ADR-047) -----------------------------------------
+# Die App legt $D/launch/<zufall>.req mit einer .desktop-ID an. Gestartet wird hier, im
+# Prozessbaum der Sitzung: gleiche Display-, D-Bus-, Audio- und Grafikumgebung wie im Menü.
+# Nur IDs aus den Anwendungsverzeichnissen, kein Befehl aus der App; gio wertet Exec aus.
+launch_pending() {
+    local req id file dir
+    for req in "$D"/launch/*.req; do
+        [ -f "$req" ] || return 0
+        [ -f "$STATE_DIR/env" ] || return 0  # Sitzung noch nicht fertig: später
+        id=$(head -c 256 "$req"); rm -f "$req"
+        if [[ ! "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*\.desktop$ ]]; then
+            log "Ungültige Startanforderung verworfen"; continue
+        fi
+        file=""
+        for dir in "$HOME/.local/share/applications" /usr/local/share/applications /usr/share/applications; do
+            [ -f "$dir/$id" ] && { file="$dir/$id"; break; }
+        done
+        mkdir -p "$D/apps"
+        if [ -z "$file" ]; then
+            echo "$id ist nicht installiert" > "$D/apps/$id.log"; log "Anwendung $id nicht gefunden"; continue
+        fi
+        log "Starte $id"
+        (
+            # shellcheck disable=SC1091
+            . "$STATE_DIR/env"
+            app_gl_env >/dev/null 2>&1
+            export XDG_RUNTIME_DIR="$D/xdg"
+            cd "$HOME" && exec setsid gio launch "$file"
+        ) > "$D/apps/$id.log" 2>&1 < /dev/null &
+    done
+}
+
 watch_session() {
     while :; do
         [ -f "$D/stop" ] && break
+        launch_pending
         [ -z "$XVNC_PID" ] || kill -0 "$XVNC_PID" 2>/dev/null || { log "Xvnc wurde beendet"; break; }
         kill -0 "$SESSION_PID" 2>/dev/null || { log "Sitzung wurde beendet"; break; }
         sleep 0.5

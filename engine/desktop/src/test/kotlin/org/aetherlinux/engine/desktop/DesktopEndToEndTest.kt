@@ -306,9 +306,10 @@ class DesktopEndToEndTest {
         reader.join(60_000)
         log("- Audio-Brücke: ${total / 1024} KiB PCM in ≈25 s gelesen, davon ${signal / 1024} KiB ≠ 0; pacat: exit ${play.exitCode} ${play.stdout.lastOrNull().orEmpty()}")
         assertTrue("pacat: ${play.stderr.takeLast(5)}", play.succeeded)
-        assertTrue("kein PCM-Strom aus der FIFO ($total Byte)", total > 48_000 * 4 * 5)
-        assertTrue("Ton kam nicht an ($signal Byte ≠ 0)", signal > 48_000 * 2)
+        // Mit module-suspend-on-idle fließt nur, solange gespielt wird (1 s = 192000 Byte), kein Dauerstrom.
         runBlocking { session.stop() }
+        assertTrue("kein PCM-Strom aus der FIFO ($total Byte)", total >= 192_000)
+        assertTrue("Ton kam nicht an ($signal Byte ≠ 0)", signal > 48_000 * 2)
         assertEquals(DesktopState.Stopped, session.state.value)
         assertFalse("FIFO nicht entfernt", fifo.exists())
     }
@@ -392,6 +393,17 @@ class DesktopEndToEndTest {
             val colors2 = awaitColors(c, 50, 120)
             screenshot(c, "plasma-4-resized.png")
             log("- nach Größenänderung gezeichnet: $colors2 Farben (plasma-4-resized.png)")
+
+            // App-Start aus der App (ADR-047): Auftragsdatei → aether-desktop → gio launch in der Sitzung
+            assertFalse("ungültige ID angenommen", session.requestLaunch("../x.desktop"))
+            assertTrue("Startanforderung abgelehnt", session.requestLaunch("org.kde.kate.desktop"))
+            fun kateRunning() = File("/proc").listFiles().orEmpty().any { d ->
+                d.name.all(Char::isDigit) && runCatching { File(d, "cmdline").readText().contains("/usr/bin/kate") }.getOrDefault(false)
+            }
+            val end4 = System.currentTimeMillis() + 180_000
+            while (System.currentTimeMillis() < end4 && !kateRunning()) Thread.sleep(2000)
+            log("- Kate über Startanforderung gestartet: ${kateRunning()}; Startprotokoll: ${session.launchLog("org.kde.kate.desktop")?.takeLast(2)}")
+            assertTrue("Kate läuft nicht", kateRunning())
         } finally {
             c.close()
         }

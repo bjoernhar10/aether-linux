@@ -1,6 +1,10 @@
 package org.aetherlinux.ui.desktop
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,16 +35,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import org.aetherlinux.desktop.AppManager
 import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.desktop.DesktopSettings
 import org.aetherlinux.desktop.DesktopSettingsStore
@@ -69,6 +76,7 @@ import org.aetherlinux.linux.LinuxManager
 @Composable
 fun DesktopScreen(
     manager: DesktopManager,
+    apps: AppManager,
     settingsStore: DesktopSettingsStore,
     instances: InstanceRepository,
     linux: LinuxManager,
@@ -104,7 +112,7 @@ fun DesktopScreen(
             if (launchRequest != null && (running != null || ready.none { it.id == launchRequest })) onLaunchHandled()
         }
         if (running != null && session != null) {
-            ViewerPane(manager, session, settings, settingsStore, fullscreen, onFullscreenChange, modeFor) { modeFor(widthPx, heightPx) }
+            ViewerPane(manager, apps, session, settings, settingsStore, fullscreen, onFullscreenChange, modeFor) { modeFor(widthPx, heightPx) }
         } else {
             ControlPane(
                 state = state,
@@ -114,6 +122,7 @@ fun DesktopScreen(
                 settings = settings,
                 settingsStore = settingsStore,
                 manager = manager,
+                apps = apps,
                 onInstall = onInstall,
                 launchRequest = launchRequest,
                 onLaunchHandled = onLaunchHandled,
@@ -159,6 +168,7 @@ private fun ControlPane(
     settings: DesktopSettings,
     settingsStore: DesktopSettingsStore,
     manager: DesktopManager,
+    apps: AppManager,
     onInstall: (String, String) -> Unit,
     onStart: (Instance) -> Unit,
     defaultUser: (Instance) -> GuestUser,
@@ -254,6 +264,15 @@ private fun ControlPane(
                 }
             }
         }
+
+        AppsCard(
+            apps = apps,
+            desktop = manager,
+            instanceId = target.id,
+            user = defaultUser(target),
+            desktopReady = check?.installed(settings.session) == true,
+            onStartDesktop = { if (state == DesktopState.Stopped || state is DesktopState.Failed) onStart(target) },
+        )
 
         SettingsCard(settingsStore)
 
@@ -438,6 +457,25 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
             store.update { it.copy(touchMode = if (v) TouchMode.TRACKPAD else TouchMode.DIRECT) }
         }
         SwitchRow("Audio-Brücke (PulseAudio, experimentell)", settings.audio) { v -> store.update { it.copy(audio = v) } }
+        if (settings.audio) {
+            val context = LocalContext.current
+            val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                store.update { it.copy(microphone = granted) }
+            }
+            SwitchRow("Mikrofon an Linux weitergeben", settings.microphone) { v ->
+                when {
+                    !v -> store.update { it.copy(microphone = false) }
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                        store.update { it.copy(microphone = true) }
+                    else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            Text(
+                "Ton folgt der Android-Medienlautstärke und dem aktiven Ausgang (Lautsprecher, Kopfhörer, Bluetooth). " +
+                    "Beim Trennen von Kopfhörern schaltet Aether den Linux-Ton stumm. Das Mikrofon nimmt nur auf, solange Aether im Vordergrund ist.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Text("Tastaturbelegung im Linux-Desktop", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("de" to "Deutsch (QWERTZ)", "us" to "US (QWERTY)").forEach { (k, title) ->

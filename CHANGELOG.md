@@ -10,6 +10,33 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.2.0-alpha.1] – 2026-12-18
+
+Test build: audio and application management. Tested on a Linux host under qemu-user only, **not
+on an Android device**. Background: [ADR-047](docs/DECISIONS.md).
+
+### Added
+
+- **Audio bridge** rewritten for low latency: PulseAudio pipe sink → private FIFO → Android
+  AudioTrack in low-latency mode; the buffer starts at 20 ms and grows only after underruns (max.
+  200 ms); excess audio is dropped instead of queued. Plays as Android media: volume keys, speaker,
+  wired headphones and Bluetooth through Android. Mute keeps programs running. Unplugging
+  headphones or disconnecting Bluetooth mutes Linux audio.
+- **Optional microphone**: Android microphone as the PulseAudio source "Android-Mikrofon", only
+  after a separate setting and the Android microphone permission (asked when switched on).
+- **Applications**: install and remove Dolphin, Konsole, Kate, Firefox, Chromium, LibreOffice,
+  GIMP, Krita and FileZilla from the official Arch Linux ARM repositories, only on request, with
+  progress, pacman log, error reason, saved log and a confirmation before removal. Availability for
+  aarch64 is checked at runtime.
+- **Start programs from the app**: all graphical programs from the guest's `.desktop` files can be
+  started from the desktop page or the viewer toolbar; they run in the desktop session with its
+  display, D-Bus, audio and graphics environment. If the desktop is not running, it starts first.
+
+### Not included
+
+- Visual Studio Code / Code - OSS: no aarch64 package in Arch Linux ARM; no third-party binaries.
+- Chromium is not started with its sandbox disabled; it may not run under PRoot.
+
 ## [0.1.0-alpha.6] – 2026-12-18
 
 Test build: performance and stability. Tested on a Linux host under qemu-user only, **not on an

@@ -166,8 +166,27 @@ inside the app (mode 0600), with a new random password for every start.
   Balanced (default, 1920×1200, 30 fps), Performance (screen resolution, 60 fps). The actual
   savings on a device have not been measured yet.
 - **Clipboard** is shared in both directions (text). Android lets the app read its clipboard only
-  while the app is in the foreground, so copy in Android first, then switch to Aether Linux. **Audio** can be forwarded to Android
-  (PulseAudio → app); enable it in the desktop settings.
+  while the app is in the foreground, so copy in Android first, then switch to Aether Linux.
+- **Audio**: switch on "Audio-Brücke" in the desktop settings and restart the desktop. Linux
+  programs play through PulseAudio into the app, which plays it as Android media: the volume keys
+  and the media volume apply, and Android routes it to the speaker, headphones or Bluetooth (Bluetooth
+  adds its own delay). The speaker button in the toolbar mutes Linux audio; unplugging headphones or
+  disconnecting Bluetooth mutes it too. Latency on a device has not been measured yet.
+- **Microphone** (optional): with audio on, switch on "Mikrofon an Linux weitergeben". Android asks
+  for the microphone permission; without it nothing is recorded. Linux programs see the source
+  "Android-Mikrofon". Android records only while Aether Linux is in the foreground and shows its
+  microphone indicator.
+- **Applications**: on the desktop page, "Anwendungen" lists Dolphin, Konsole, Kate, Firefox,
+  Chromium, LibreOffice, GIMP, Krita and FileZilla from the official Arch Linux ARM repositories.
+  "Installieren" runs `pacman -Syu` for the package (this also updates the rest of the system) and
+  shows progress and the pacman log; errors stay visible, and the log is saved in the app. "Entfernen"
+  asks first, then runs `pacman -Rns` (your settings in the home folder stay). Dolphin, Konsole and
+  Kate belong to the desktop and cannot be removed here. "Starten" opens an installed program in the
+  desktop session and starts the desktop first if needed; "Weitere installierte Anwendungen" lists
+  every other graphical program found in `.desktop` files. While the desktop runs, the "Anwendungen"
+  menu in the toolbar starts programs and shows the last start log.
+  Visual Studio Code and Code - OSS are not offered: Arch Linux ARM has no aarch64 package for them,
+  and Aether does not install third-party binaries.
 - **Stopping**: "Desktop beenden" first asks Plasma to log out, then ends all desktop processes
   after a few seconds. Save your work before stopping.
 - **Programs from a terminal tab** (for example `dolphin &`) open in the running desktop.
@@ -220,6 +239,14 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 - The compositor is software-rendered; GPU use for OpenGL programs (VirGL) is untested on devices,
   and every frame is copied back from the GPU. 3D programs and video may be slow.
 - Only Arch Linux ARM can be installed for now.
+- Chromium's sandbox needs kernel features PRoot cannot provide. Aether does not start Chromium
+  with the sandbox switched off, so Chromium may not start; the reason is in the start log. Use
+  Firefox.
+- GTK programs (FileZilla, GIMP, Firefox …) load images through glycin, whose own sandbox (bwrap)
+  cannot work under PRoot; glycin detects this and loads images without its sandbox, as designed by
+  upstream.
+- Installing an application updates the whole system (`pacman -Syu`), because Arch does not support
+  partial upgrades. This can take long and needs free storage.
 - Not tested on a device yet (see the status note at the top).
 
 ## 8. Troubleshooting

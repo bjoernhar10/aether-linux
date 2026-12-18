@@ -16,6 +16,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Lautstärketasten regeln die Medienlautstärke (Linux-Audio läuft als USAGE_MEDIA).
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         // Hardware-Tastatur: Ist ein Terminal sichtbar, erhält es Tasten vor dem
         // Compose-Fokussystem (Tab, Pfeile, Esc …, ADR-028). Window.Callback ist
         // der öffentliche Einstiegspunkt (nach der IME-Stufe, vor der View-Hierarchie).

@@ -1045,3 +1045,72 @@ werte unter qemu (RSS des Emulators) sind nicht auf das Gerät übertragbar und 
 den Schalter des Killers lesen oder ändern; Gesamt-CPU des Geräts (`/proc/stat` ist gesperrt);
 Prozesse anderer Apps sehen; Beendigungen einzelner Kindprozesse durch Android von außen erkennen
 (sie erscheinen nur als Signal-Exit bzw. fehlende Prozesse).
+
+## ADR-047 – Audio-Brücke, Mikrofon, Anwendungsverwaltung und App-Start
+**Status:** angenommen (0.2.0-alpha.1); **auf dem Zielgerät nicht getestet**.
+
+**Audio – untersuchte Wege (rootless, ohne Netzwerkdienst):**
+
+| Weg | Bewertung |
+|---|---|
+| PulseAudio 17 mit `module-pipe-sink`/`module-pipe-source` → FIFO → AudioTrack/AudioRecord | **gewählt**: ein Gastprozess, keine Ports, FIFO im privaten Display-Verzeichnis (0700); auf dem Host unter qemu gemessen (s. u.) |
+| PipeWire + WirePlumber + pipewire-pulse | gleiche Pipe-Module möglich, aber drei Dauerprozesse statt einem – zählt gegen die Phantom-Grenze (ADR-046); kein Latenzvorteil, da die Android-Seite gleich bleibt |
+| PulseAudio `module-native-protocol-tcp` / `module-simple-protocol-tcp` | verworfen: offener TCP-Port (auch auf localhost für andere Apps erreichbar) |
+| Unix-Socket mit eigenem Protokoll (`module-simple-protocol-unix`) | kein Vorteil gegenüber der FIFO, mehr Code in der App |
+| AAudio/OpenSL ES nativ | AudioTrack `PERFORMANCE_MODE_LOW_LATENCY` nutzt denselben schnellen Pfad; kein JNI nötig |
+
+Gemessen (Host, qemu-user, kein Android): Pipe-Sink mit fester Latenz 21,3 ms; im Leerlauf
+`SUSPENDED` (`module-suspend-on-idle timeout=1`); eine neu geöffnete FIFO enthielt bis zu 64 KiB
+alten Ton → wird beim Öffnen verworfen. Pipe-Source: `parec` erhielt 192000 von 192000 Bytes.
+Werte auf dem Tablet (Latenz, Aussetzer) sind **nicht gemessen**.
+
+**Entscheidung Audio:**
+- AudioTrack `USAGE_MEDIA`, 48 kHz Stereo s16, Start mit max(Gerätemindestpuffer, 20 ms), bei
+  jedem neuen Aussetzer +10 ms bis 200 ms (`BufferTuner`). Schreiben nicht blockierend: was nicht
+  passt, wird verworfen, damit die Latenz begrenzt bleibt. Nach 1 s ohne Daten pausiert der Track.
+- Lautstärke: Android-Medienlautstärke (Lautstärketasten in der App regeln `STREAM_MUSIC`).
+  Kopfhörer und Bluetooth: Android leitet den Track selbst um; Bluetooth fügt seine eigene Latenz
+  hinzu (Codec, nicht beeinflussbar). Kein Audiofokus: Aether würde sonst Musik anderer Apps anhalten.
+- Stumm: die Brücke liest weiter (sonst läuft die Pipe im Gast voll und Programme blockieren),
+  schreibt aber nicht. `ACTION_AUDIO_BECOMING_NOISY` (Kopfhörer/BT getrennt) schaltet stumm.
+- Mikrofon: nur mit eigener Einstellung **und** Laufzeitberechtigung `RECORD_AUDIO` (erst beim
+  Einschalten angefragt). AudioRecord 48 kHz Mono → `mic.fifo` → Quelle `aether_mic`. Nicht
+  blockierend; ohne Leser werden Daten verworfen. Android liefert im Hintergrund Stille und zeigt
+  den Mikrofon-Hinweis – das wird nicht umgangen.
+
+**Anwendungsverwaltung:**
+- Katalog: Dolphin, Konsole, Kate, Firefox, Chromium, LibreOffice (fresh), GIMP, Krita, FileZilla –
+  alle in den offiziellen Arch-Linux-ARM-Quellen für aarch64 (Paketdatenbank geprüft). Ob ein Paket
+  verfügbar ist, prüft die App zur Laufzeit (`pacman -Si`), installiert ist `pacman -Q`.
+- **Visual Studio Code / Code - OSS: nicht angeboten.** In Arch Linux ARM gibt es weder `code`
+  noch `code-oss`, `vscodium` oder `electron` für aarch64. Fremde Binärpakete (AUR-Builds,
+  Microsoft-Tarballs) installiert Aether nicht (keine geprüfte Quelle, kein Paketmanager-Update).
+- Installation `pacman -Syu --needed --noconfirm <pakete>` (Arch kennt keine Teilaktualisierung),
+  Entfernen `pacman -Rns --noconfirm` nach Bestätigungsdialog; Dolphin, Konsole und Kate gehören
+  zur Desktop-Grundausstattung und werden hier nicht entfernt. Höchstens ein Auftrag je Instanz,
+  nicht während einer Sicherung. Fortschritt aus der pacman-Ausgabe (Phasen, „(i/n)“), Protokoll
+  (500 Zeilen) in `instances/<id>/app-logs/<app>.log`, Fehlergrund = letzte `error:`-Zeile.
+- **Chromium:** angeboten, aber unverändert. Seine Sandbox braucht Namespaces bzw. seccomp-Funktionen,
+  die PRoot unter Android nicht bereitstellt. Aether startet Chromium **nicht** mit `--no-sandbox`;
+  startet es nicht, steht der Grund im Startprotokoll. Firefox ist der unterstützte Browser.
+
+**App-Start:**
+- `.desktop`-Dateien aus `~/.local/share/applications`, `/usr/local/share/applications`,
+  `/usr/share/applications` (spätere überschreiben frühere), nur reguläre Dateien ohne Symlink,
+  ≤ 64 KiB; `Type=Application` mit `Exec`, ohne `NoDisplay`/`Hidden`, `OnlyShowIn`/`NotShowIn`
+  für KDE ausgewertet. Die App führt `Exec` **nicht** selbst aus.
+- Start per Auftragsdatei `launch/<id>.req` im privaten Display-Verzeichnis; `aether-desktop`
+  prüft die ID (`^[A-Za-z0-9][A-Za-z0-9._+-]*\.desktop$`), sucht die Datei in denselben
+  Verzeichnissen und startet sie mit `gio launch` **innerhalb der Sitzung** – mit deren
+  `DISPLAY`/`WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `PULSE_SERVER` und GL-Umgebung.
+  Ausgabe nach `apps/<id>.log` (in der App: Startprotokoll).
+- Läuft kein Desktop, merkt die App den Start vor, startet die Sitzung und führt ihn aus, sobald
+  sie läuft; schlägt der Start fehl, wird der Auftrag verworfen.
+
+**GTK-Anwendungen und glycin:** GTK lädt Bilder (auch Symbol-SVGs) über glycin, das seine Loader
+in bwrap startet. Unter PRoot gibt es keine Namespaces; ohne Capabilities (wie in einer Android-App)
+meldet bwrap „Creating new namespace failed“, glycin erkennt das und lädt **nach eigener
+Upstream-Logik** ohne Sandbox („Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in
+the environment.“). Aether setzt dafür nichts (kein `GLYCIN_DISABLE_SANDBOX`). Im Host-Test mit
+Root-Capabilities brach bwrap stattdessen mit „Unexpected capabilities“ ab und FileZilla stürzte
+ab – ein Artefakt der Testumgebung; mit entzogenen Capabilities startete FileZilla.

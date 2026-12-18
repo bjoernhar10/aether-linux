@@ -35,7 +35,7 @@ object PackageProfiles {
         ),
     )
 
-    /** Optionale lokale Audio-Brücke der Desktop-Sitzung (PipeWire → FIFO → Android). */
+    /** Optionale lokale Audio-Brücke der Desktop-Sitzung (PulseAudio → FIFO → Android, ADR-047). */
     val DESKTOP_AUDIO = PackageProfile(
         "desktop-audio", "Desktop-Audio",
         listOf("pulseaudio", "libpulse"),

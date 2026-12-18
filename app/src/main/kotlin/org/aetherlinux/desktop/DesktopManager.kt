@@ -57,6 +57,8 @@ class DesktopManager(
         selfPid = android.os.Process.myPid(),
         signal = { pid, sig -> android.os.Process.sendSignal(pid, sig) },
     ),
+    /** RECORD_AUDIO erteilt? Ohne Berechtigung startet die Mikrofon-Brücke nicht. */
+    private val micPermission: () -> Boolean = { false },
 ) {
     /** Laufende oder zuletzt gestartete Sitzung. */
     data class Active(
@@ -81,7 +83,11 @@ class DesktopManager(
 
     private val lock = Mutex()
     private var audio: AudioBridge? = null
+    private var mic: MicBridge? = null
     private val audioLock = Any()
+
+    /** App-Start, der auf die Desktop-Sitzung wartet: Instanz zu Desktop-ID. */
+    @Volatile private var pendingLaunch: Pair<String, String>? = null
 
     private val _audioMuted = MutableStateFlow(false)
     /** Ton der laufenden Sitzung stummgeschaltet (die Audio-Brücke liest dann nicht). */
@@ -112,11 +118,24 @@ class DesktopManager(
                 }
                 val active = _active.value
                 synchronized(audioLock) {
-                    if (s is DesktopState.Running && active != null && active.options.audio && !_audioMuted.value) {
-                        if (audio == null) audio = AudioBridge(active.session.audioFifo).also { it.start() }
+                    if (s is DesktopState.Running && active != null && active.options.audio) {
+                        if (audio == null) audio = AudioBridge(active.session.audioFifo).also { it.muted = _audioMuted.value; it.start() }
+                        if (mic == null && active.options.microphone && micPermission()) mic = MicBridge(active.session.micFifo).also { it.start() }
                     } else if (s !is DesktopState.Running) {
                         audio?.stop()
                         audio = null
+                        mic?.stop()
+                        mic = null
+                    }
+                }
+                val pending = pendingLaunch
+                if (pending != null && active != null && pending.first == active.instanceId) {
+                    if (s is DesktopState.Running) {
+                        pendingLaunch = null
+                        if (!active.session.requestLaunch(pending.second)) event("Start von ${pending.second} nicht möglich")
+                    } else if (s is DesktopState.Failed) {
+                        pendingLaunch = null
+                        event("Start von ${pending.second} abgebrochen: Desktop nicht gestartet")
                     }
                 }
                 if (s == DesktopState.Stopped || s is DesktopState.Failed) {
@@ -286,18 +305,37 @@ class DesktopManager(
 
     private fun virglSocket(instanceId: String) = File(paths.displayDir(instanceId), VirglServer.SOCKET)
 
+    /** Stumm: die Brücke liest weiter (keine volle Pipe im Gast), gibt aber nichts aus. */
     fun setAudioMuted(muted: Boolean) {
         _audioMuted.value = muted
-        val active = _active.value
-        synchronized(audioLock) {
-            if (muted) {
-                audio?.stop()
-                audio = null
-            } else if (active != null && active.options.audio && active.session.state.value is DesktopState.Running && audio == null) {
-                audio = AudioBridge(active.session.audioFifo).also { it.start() }
-            }
-        }
+        synchronized(audioLock) { audio?.muted = muted }
     }
+
+    enum class LaunchResult { STARTED, NEEDS_DESKTOP, REFUSED }
+
+    /**
+     * Startet eine grafische Anwendung ([desktopId] = Name der `.desktop`-Datei) in der laufenden
+     * Sitzung der Instanz, mit deren Display-, D-Bus-, Audio- und GL-Umgebung. Läuft dort keine
+     * Sitzung, wird der Start vorgemerkt ([LaunchResult.NEEDS_DESKTOP]: der Aufrufer startet den
+     * Desktop) und nach dem Start ausgeführt.
+     */
+    fun launchApp(instanceId: String, desktopId: String): LaunchResult {
+        if (!DesktopSession.DESKTOP_ID.matches(desktopId) || linux.isLocked(instanceId)) return LaunchResult.REFUSED
+        lastLaunch = desktopId
+        val active = _active.value
+        if (active != null && active.instanceId == instanceId && active.session.state.value is DesktopState.Running) {
+            return if (active.session.requestLaunch(desktopId)) LaunchResult.STARTED else LaunchResult.REFUSED
+        }
+        pendingLaunch = instanceId to desktopId
+        return LaunchResult.NEEDS_DESKTOP
+    }
+
+    /** Zuletzt angeforderte Anwendung (für das Startprotokoll). */
+    @Volatile var lastLaunch: String? = null
+        private set
+
+    /** Ausgabe der zuletzt gestarteten Anwendung (null = kein Protokoll). */
+    fun launchLog(desktopId: String): List<String>? = _active.value?.session?.launchLog(desktopId)
 
     fun stop() {
         scope.launch { lock.withLock { _active.value?.session?.stop() } }

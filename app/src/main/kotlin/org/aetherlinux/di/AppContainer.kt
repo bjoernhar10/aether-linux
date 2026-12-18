@@ -9,6 +9,7 @@ import org.aetherlinux.compat.CompatibilityChecker
 import org.aetherlinux.core.DefaultDispatcherProvider
 import org.aetherlinux.engine.terminal.TerminalSettingsStore
 import org.aetherlinux.core.DispatcherProvider
+import org.aetherlinux.desktop.AppManager
 import org.aetherlinux.desktop.DesktopManager
 import org.aetherlinux.diagnostics.CrashLog
 import org.aetherlinux.diagnostics.DiagnosticsCollector
@@ -60,6 +61,7 @@ interface AppContainer {
     val terminalSettings: TerminalSettingsStore
     val terminalWorkspace: TerminalWorkspace
     val desktopManager: DesktopManager
+    val appManager: AppManager
     val desktopSettings: DesktopSettingsStore
     val instanceManager: InstanceManager
     val uiPreferences: UiPreferences
@@ -140,8 +142,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
         DesktopManager(
             linuxManager, paths, foregroundTracker, applicationScope,
             GpuInfoRunner(paths, processRunner), VirglServer(paths, processRunner, applicationScope),
+            micPermission = {
+                androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            },
         )
     }
+
+    override val appManager: AppManager by lazy { AppManager(linuxManager, paths, applicationScope) }
 
     override val instanceManager: InstanceManager by lazy {
         InstanceManager(
