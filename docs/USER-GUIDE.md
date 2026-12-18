@@ -203,10 +203,19 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 - All Linux users run with the app's Android user ID; there is no real separation between them.
 - Linux programs have the same rights as the app: they can read and change all instances and
   backups. Only run software you would trust as an Android app.
-- Android may kill processes when more than 32 child processes run in total (phantom process
-  limit). A Plasma session alone has about 30 processes; with terminals it can pass the limit.
-  On Android 14 and later you can switch the limit off in the developer options ("Disable child
-  process restrictions"). If Plasma parts disappear, try this or use the Openbox session.
+- Android may kill processes when more than 32 child processes of **all apps together** run
+  (phantom process killer). 32 is Android's default; the app cannot read the value your device
+  uses. Android does not block a start: the program starts and is killed shortly after. A Plasma
+  session has about 14 processes with "Schlanke Sitzung" on (about 30 without); terminals and the
+  programs you open add to this. On Android 14 and later you can switch the limit off in the
+  developer options ("Disable child process restrictions"). If Plasma parts or new windows
+  disappear, try this, close programs, or use the Openbox session.
+- Memory and swap values shown by `free`, `top` or Fastfetch inside Linux are those of the **whole
+  device** (all apps), because PRoot shows the real `/proc`. A full swap (zram) is normal on
+  Android. The memory used by Aether Linux itself is on the overview ("Linux-Instanz", "Aether-App").
+- The slim Plasma session switches off accessibility (screen reader), power management, tray
+  proxies for old X11 programs and the Polkit agent. Turn "Schlanke Sitzung" off in the desktop
+  settings if you need one of them.
 - Ports below 1024 cannot be bound; guest servers listen on `127.0.0.1` by default.
 - The compositor is software-rendered; GPU use for OpenGL programs (VirGL) is untested on devices,
   and every frame is copied back from the GPU. 3D programs and video may be slow.
@@ -223,6 +232,7 @@ PRoot translates system calls; it is not a virtual machine and not a security sa
 | Not enough storage | Free space on the device; the wizard shows the requirement per profile |
 | `pacman` reports a locked database | Another pacman is still running or crashed. Stop the instance, start it again; if needed remove `/var/lib/pacman/db.lck` in a root session |
 | Name resolution fails in the guest | Set custom DNS servers in the instance configuration |
+| A program opened in the desktop closes again at once, or the desktop ends with "Signal 9" | Probably Android's phantom process killer (see Known limitations). The overview lists "Prozesse der App" and "Erkannte Beendigungen". Close programs or terminals, keep "Schlanke Sitzung" on, use the Battery Saver profile, or on Android 14+ switch off "Disable child process restrictions" in the developer options |
 | Processes disappear, terminal ends with "killed" | Probably the phantom process limit or battery optimisation. Allow unrestricted battery use for the app, run fewer processes in parallel; on some devices the developer option "Disable child process restrictions" helps |
 | Desktop stays black or does not start | Check "Desktop-Pakete installiert" in the Desktop section and reinstall if needed; try the Battery Saver profile for a lower resolution |
 | `konsole`/`dolphin`/`kate` typed in a terminal tab does not open a window | Start the desktop first, then open a **new** terminal tab (it picks up `DISPLAY` and the session's D-Bus); in an already open tab run `. /etc/profile.d/aether-desktop.sh`. The window appears in the desktop viewer |

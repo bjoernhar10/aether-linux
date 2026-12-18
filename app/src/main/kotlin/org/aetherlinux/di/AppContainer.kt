@@ -161,7 +161,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val uiPreferences: UiPreferences by lazy { SharedUiPreferences(appContext) }
 
     override val diagnostics: DiagnosticsCollector by lazy {
-        DiagnosticsCollector(appContext, paths, storageInfo, instanceRepository, linuxManager, compatibilityChecker, crashLog, desktopManager)
+        DiagnosticsCollector(appContext, paths, storageInfo, instanceRepository, linuxManager, compatibilityChecker, crashLog, desktopManager, hostStats)
     }
 
     override val hostStats: HostStats by lazy { AndroidHostStats(appContext, storageInfo, paths.filesDir) }

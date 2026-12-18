@@ -281,10 +281,11 @@ private fun Metrics(state: DashboardUiState, columns: Int, actions: DashboardAct
                     formatBytes(memory?.instanceBytes ?: 0),
                     m,
                     icon = AetherIcons.Memory,
+                    // Wert und Balken: nur die Linux-Instanz; das Gerät (alle Apps) steht getrennt daneben.
                     detail = memory?.let {
-                        "${it.instanceProcesses} Prozesse · Gerät ${formatBytes(it.device.availableBytes)} frei von ${formatBytes(it.device.totalBytes)}"
+                        "Linux-Instanz, ${it.instanceProcesses} Prozesse · Gerät (alle Apps): ${formatBytes(it.device.availableBytes)} frei von ${formatBytes(it.device.totalBytes)}"
                     },
-                    fraction = memory?.device?.usedFraction,
+                    fraction = memory?.takeIf { it.device.totalBytes > 0 }?.let { it.instanceBytes.toFloat() / it.device.totalBytes },
                 )
             },
             {
@@ -316,7 +317,7 @@ private fun Metrics(state: DashboardUiState, columns: Int, actions: DashboardAct
                     detail = when (val d = desktop.state) {
                         is DesktopState.Running -> "${d.mode.width}×${d.mode.height} · ${desktop.user ?: ""}".trimEnd(' ', '·')
                         is DesktopState.Failed -> d.reason
-                        else -> if (desktop.instanceId != null && desktop.instanceId != state.active?.id) "andere Instanz" else "KDE über TigerVNC"
+                        else -> if (desktop.instanceId != null && desktop.instanceId != state.active?.id) "andere Instanz" else "nicht gestartet"
                     },
                     onClick = actions.onOpenDesktop,
                 )
@@ -427,8 +428,8 @@ private fun RuntimePanel(state: DashboardUiState, modifier: Modifier) {
         if (rt != null) {
             KeyValue("Engine", rt.id, mono = true)
             rt.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            KeyValue("Prozesse", "${rt.trackedProcesses} von Aether · Android-Limit ${rt.processLimit}", mono = false)
         }
+        ResourceRows(state)
         // Nur Messwerte: Gesamt-CPU des Geräts (/proc/stat) und Akkuverbrauch je App sperrt Android für Apps.
         KeyValue("CPU (Gast)", state.cpuPercent?.let { "$it % eines Kerns" } ?: "nicht gemessen", mono = false)
         KeyValue("Akku", state.battery?.let { "${it.percent} %" + if (it.charging) " · lädt" else "" } ?: "nicht verfügbar", mono = false)
@@ -437,6 +438,48 @@ private fun RuntimePanel(state: DashboardUiState, modifier: Modifier) {
             KeyValue("Kernel", d.kernel, mono = true)
             KeyValue("ABI", d.abi, mono = true)
         }
+    }
+}
+
+/**
+ * Messwerte zu Speicher und Prozessen (ADR-046), getrennt nach Gerät, App und Linux-Instanz.
+ * Werte, die Android nicht liefert, erscheinen als „nicht lesbar“ statt geschätzt.
+ */
+@Composable
+private fun ResourceRows(state: DashboardUiState) {
+    val res = state.resources
+    val mem = state.memory
+    mem?.let { m ->
+        KeyValue("RAM Gerät (alle Apps)", "${formatBytes(m.device.totalBytes - m.device.availableBytes)} von ${formatBytes(m.device.totalBytes)} belegt" + if (m.device.low) " · Android meldet Speichermangel" else "", mono = false)
+    }
+    KeyValue(
+        "Swap Gerät (alle Apps)",
+        res?.swapUsedBytes?.let { "${formatBytes(it)} von ${formatBytes(res.swapTotalBytes ?: 0)} belegt" } ?: "nicht lesbar",
+        mono = false,
+    )
+    KeyValue("Aether-App (PSS)", res?.appPssBytes?.let(::formatBytes) ?: "nicht lesbar", mono = false)
+    mem?.byRole?.forEach { (role, v) -> KeyValue("Linux: ${role.title}", "${v.first} Prozesse · ${formatBytes(v.second)}", mono = false) }
+    KeyValue(
+        "Prozesse der App",
+        res?.uidProcesses?.let { "$it (App, PRoot, Linux)" } ?: "nicht lesbar",
+        mono = false,
+    )
+    state.runtime?.let {
+        Text(
+            "Android beendet Kindprozesse aller Apps zusammen ab ${it.processLimit} (Standardwert des Phantom-Process-Killers, " +
+                "nicht vom Gerät gelesen); auf Android 14+ in den Entwickleroptionen abschaltbar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    res?.nprocLimit?.let { KeyValue("Kernel-Limit Prozesse", it, mono = true) }
+    res?.oomScoreAdj?.let { KeyValue("oom_score_adj", "$it", mono = true) }
+    state.desktop.backend?.let { KeyValue("Desktop-Backend", it, mono = false) }
+    state.desktop.renderer?.let { KeyValue("Renderer", it, mono = false) }
+    (state.desktop.state as? DesktopState.Running)?.let { KeyValue("Auflösung (Start)", "${it.mode.width}×${it.mode.height}", mono = true) }
+    if (state.terminations.isNotEmpty()) {
+        Text("Erkannte Beendigungen", style = MaterialTheme.typography.labelLarge)
+        state.terminations.take(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.aetherlinux.desktop.DesktopManager
+import org.aetherlinux.engine.desktop.DesktopSessionType
 import org.aetherlinux.engine.desktop.DesktopState
+import org.aetherlinux.engine.desktop.RenderBackend
 import org.aetherlinux.engine.terminal.GuestTerminalSession
 import org.aetherlinux.instance.Instance
 import org.aetherlinux.instance.InstanceRepository
@@ -36,8 +38,9 @@ import org.aetherlinux.runtime.process.InstanceProcesses
 import org.aetherlinux.runtime.process.ProcessSupervisor
 import org.aetherlinux.session.SessionManager
 import org.aetherlinux.storage.StorageStats
-import org.aetherlinux.ui.DeviceInfo
+import org.aetherlinux.ui.AppResources
 import org.aetherlinux.ui.BatteryLevel
+import org.aetherlinux.ui.DeviceInfo
 import org.aetherlinux.ui.DeviceMemory
 import org.aetherlinux.ui.HostStats
 import org.aetherlinux.ui.UiPreferences
@@ -80,6 +83,8 @@ data class MemorySummary(
     /** Speicher der Gastprozesse der aktiven Instanz (PSS, sonst RSS). */
     val instanceBytes: Long,
     val instanceProcesses: Int,
+    /** Prozesse und Speicher je Gruppe (Desktop, Terminal/Autostart, verwaist). */
+    val byRole: Map<InstanceProcesses.Role, Pair<Int, Long>> = emptyMap(),
 )
 
 data class SessionSummary(
@@ -94,6 +99,10 @@ data class DesktopSummary(
     val state: DesktopState,
     val instanceId: String?,
     val user: String?,
+    /** Sitzungsart und Bildweg, z. B. „KDE Plasma 6 · KWin (virtuell) → RFB-Brücke“. */
+    val backend: String? = null,
+    /** Renderer der Linux-Anwendungen laut Start-Einstellung (mit Rückfallgrund). */
+    val renderer: String? = null,
 )
 
 data class DashboardUiState(
@@ -111,6 +120,9 @@ data class DashboardUiState(
     val device: DeviceInfo? = null,
     val sessions: List<SessionSummary> = emptyList(),
     val desktop: DesktopSummary = DesktopSummary(DesktopState.Stopped, null, null),
+    val resources: AppResources? = null,
+    /** Erkannte Beendigungen: Desktop-Ereignisse und Android-Exit-Gründe des App-Prozesses. */
+    val terminations: List<String> = emptyList(),
 ) {
     /** Sitzungen der aktiven Instanz zuerst. */
     val activeSessions: List<SessionSummary> get() = sessions.filter { it.instanceId == active?.id }
@@ -153,8 +165,16 @@ class DashboardViewModel(
 ) : ViewModel() {
     private val availability = MutableStateFlow<RuntimeAvailability?>(null)
     private val system = MutableStateFlow<Pair<String, Result<SystemSummary>>?>(null)
+    /** Historisch (vor diesem Start); einmal lesen genügt. */
+    private val exitReasons = flow { emit(host.exitReasons()) }.flowOn(Dispatchers.IO)
 
-    private data class HostSample(val memory: DeviceMemory, val storage: StorageStats?, val battery: BatteryLevel?, val cpuPercent: Int?)
+    private data class HostSample(
+        val memory: DeviceMemory,
+        val storage: StorageStats?,
+        val battery: BatteryLevel?,
+        val cpuPercent: Int?,
+        val resources: AppResources,
+    )
 
     /** Gerätespeicher, Datenträger, Akku und CPU-Zeit der aktiven Instanz, alle 5 s. */
     private val hostSamples: Flow<HostSample> = flow {
@@ -168,7 +188,7 @@ class DashboardViewModel(
                 InstanceProcesses.cpuPercent(prev.second, prev.third, ticks, now, host.clockTicksPerSecond)
             } else null
             prev = if (active != null && ticks != null) Triple(active.id, ticks, now) else null
-            emit(HostSample(host.memory(), runCatching { host.storage() }.getOrNull(), host.battery(), cpu))
+            emit(HostSample(host.memory(), runCatching { host.storage() }.getOrNull(), host.battery(), cpu, host.resources()))
             delay(SAMPLE_MILLIS)
         }
     }.flowOn(Dispatchers.IO)
@@ -193,9 +213,9 @@ class DashboardViewModel(
         core,
         combine(availability, supervisor.processes.map { it.size }) { a, n -> a to n },
         hostSamples,
-        combine(sessionSummaries, desktop.state, desktop.active) { s, d, a -> s to DesktopSummary(d, a?.instanceId, a?.user?.name) },
-        system,
-    ) { (instances, active, activity), (avail, tracked), sample, (sessionList, desktopSummary), sys ->
+        combine(sessionSummaries, desktop.state, desktop.active) { s, d, a -> s to desktopSummary(d, a) },
+        combine(system, desktop.events, exitReasons) { sys, events, exits -> Triple(sys, events, exits) },
+    ) { (instances, active, activity), (avail, tracked), sample, (sessionList, desktopSummary), (sys, events, exits) ->
         val sysForActive = sys?.takeIf { it.first == active?.id }?.second
         DashboardUiState(
             loaded = true,
@@ -210,15 +230,39 @@ class DashboardViewModel(
                 trackedProcesses = tracked,
                 processLimit = ProcessSupervisor.ANDROID_PHANTOM_PROCESS_LIMIT,
             ),
-            memory = MemorySummary(sample.memory, activity?.memoryBytes ?: 0, activity?.processCount ?: 0),
+            memory = MemorySummary(
+                sample.memory,
+                activity?.memoryBytes ?: 0,
+                activity?.processCount ?: 0,
+                activity?.processes.orEmpty().filterNot { it.isTracer }.groupBy { it.role }
+                    .mapValues { (_, list) -> list.size to list.sumOf { it.memoryBytes } },
+            ),
             storage = sample.storage,
             cpuPercent = sample.cpuPercent,
             battery = sample.battery,
             device = host.device(),
             sessions = sessionList,
             desktop = desktopSummary,
+            resources = sample.resources,
+            terminations = events.reversed() + exits.map { "Android: $it" },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+
+    private fun desktopSummary(state: DesktopState, a: DesktopManager.Active?) = DesktopSummary(
+        state, a?.instanceId, a?.user?.name,
+        backend = a?.options?.session?.let {
+            when (it) {
+                DesktopSessionType.PLASMA -> "KDE Plasma 6 · KWin (virtuelle Ausgabe) → RFB-Brücke, Shared Memory"
+                DesktopSessionType.OPENBOX -> "Openbox · Xvnc (X11) → RFB"
+            }
+        },
+        renderer = a?.let {
+            when (it.options.render) {
+                RenderBackend.VIRGL -> "VirGL (OpenGL auf der Android-GPU)"
+                RenderBackend.SOFTWARE -> "llvmpipe (Software, CPU)"
+            } + (it.renderFallback?.let { f -> " – $f" } ?: "")
+        },
+    )
 
     init {
         viewModelScope.launch { availability.value = runtime.availability() }

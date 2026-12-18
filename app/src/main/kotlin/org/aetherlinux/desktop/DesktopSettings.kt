@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.aetherlinux.engine.desktop.DesktopEffects
 import org.aetherlinux.engine.desktop.DesktopOptions
 import org.aetherlinux.engine.desktop.DesktopSessionType
 import org.aetherlinux.engine.desktop.RenderBackend
@@ -68,10 +69,17 @@ data class DesktopSettings(
     val quality: ImageQuality = ImageQuality.HIGH,
     /** Leiste mit Esc, Tab, Strg, Alt, Super, Pfeilen und F-Tasten unter dem Desktop. */
     val specialKeys: Boolean = false,
+    /** KWin-Effekte der Plasma-Sitzung (ADR-046). */
+    val effects: DesktopEffects = DesktopEffects.REDUCED,
+    /** Dateiindizierung (Baloo). */
+    val indexing: Boolean = false,
+    /** Plasma ohne Dienste, die im Container nichts tun (ADR-046). */
+    val slimServices: Boolean = true,
 ) {
     /** Einstellungen, die beim Start der Sitzung gelten. */
     fun options() = DesktopOptions(
         audio = audio, keymap = keymap, frameRate = frameRate, animations = animations, session = session, render = renderBackend,
+        effects = effects, indexing = indexing, slimServices = slimServices,
     )
 
     val renderBackend: RenderBackend
@@ -120,6 +128,9 @@ class DesktopSettingsStore(context: Context) {
             .putString("manualResolution", next.manualResolution?.let { "${it.first}x${it.second}" })
             .putString("quality", next.quality.name)
             .putBoolean("specialKeys", next.specialKeys)
+            .putString("effects", next.effects.name)
+            .putBoolean("indexing", next.indexing)
+            .putBoolean("slimServices", next.slimServices)
             .apply()
     }
 
@@ -142,6 +153,9 @@ class DesktopSettingsStore(context: Context) {
             manualResolution = DesktopSettings.parseResolution(prefs.getString("manualResolution", null)),
             quality = enumOr(prefs.getString("quality", null), d.quality),
             specialKeys = prefs.getBoolean("specialKeys", d.specialKeys),
+            effects = enumOr(prefs.getString("effects", null), d.effects),
+            indexing = prefs.getBoolean("indexing", d.indexing),
+            slimServices = prefs.getBoolean("slimServices", d.slimServices),
         )
     }
 

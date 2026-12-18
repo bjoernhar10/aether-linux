@@ -10,6 +10,35 @@ not on an Android device.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.6] – 2026-12-18
+
+Test build: performance and stability. Tested on a Linux host under qemu-user only, **not on an
+Android device**. Background: [ADR-046](docs/DECISIONS.md).
+
+### Added
+
+- **Slim Plasma session** (default on): no accessibility bus, kaccess, PowerDevil, tray proxies or
+  Polkit agent, and unused kded modules off. An idle Plasma session drops from 29 to 14 Linux
+  processes (host measurement), well below Android's phantom process limit.
+- **Desktop effects** setting (off / reduced / full) and **file indexing** switch (Baloo, off by
+  default).
+- Performance profiles now also set effects and render scale: Battery Saver (75 % render scale,
+  no effects), Balanced (reduced effects), Performance (all effects).
+- **Resource overview**: device RAM and swap (labelled as whole device), the app's own memory,
+  Linux processes and memory by group (desktop, terminal/autostart, orphaned), processes of the
+  app, kernel process limit, `oom_score_adj`, desktop backend, renderer, resolution, and detected
+  terminations (desktop events and Android's exit reasons for the app). Also in the diagnostics
+  report, with a process list.
+- After the desktop ends, leftover desktop processes are stopped; terminals keep running.
+
+### Changed
+
+- A desktop that is not ready after 5 minutes now fails and is stopped instead of staying in
+  "Starting" forever. A session killed by a signal is reported as such (signal 9: possibly Android).
+- The viewer reconnects automatically at most 6 times in a row, then offers a button.
+- The memory tile shows the Linux instance; device memory is labelled separately. The process limit
+  is no longer described as "system-wide": it is Android's default for child processes of all apps.
+
 ## [0.1.0-alpha.5] – 2026-12-18
 
 Test build: reworked desktop viewer. Tested on a Linux host under qemu-user only, **not on an

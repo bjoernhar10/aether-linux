@@ -42,12 +42,14 @@ class DiagnosticsCollector(
     private val compat: CompatibilityChecker,
     private val crashes: CrashLog,
     private val desktop: DesktopManager,
+    private val host: org.aetherlinux.ui.HostStats,
 ) {
     suspend fun collect(nowMillis: Long = System.currentTimeMillis()): String = withContext(Dispatchers.IO) {
         val sections = buildList {
             add(Section("App und Gerät", device()))
             add(section("Kompatibilitätsprüfung") { compatibility() })
             add(section("Instanzen") { instances() })
+            add(section("Ressourcen, Prozesse und Beendigungen") { resources() })
             add(section("Desktop-Diagnose (laufende Sitzung)") { desktop.diagnose() })
             add(section("GPU (Geräteanalyse, VirGL-Server)") { desktop.gpuDiagnostics() })
             add(Section("Absturzberichte", crashReports()))
@@ -93,6 +95,30 @@ class DiagnosticsCollector(
             "Benachrichtigungen erlaubt: $notifications",
             "nativeLibraryDir: ${paths.nativeLibraryDir.list()?.sorted()?.joinToString().orEmpty()}",
         )
+    }
+
+    /** Messwerte wie in der Übersicht (ADR-046) plus Prozessliste je Instanz; nur Name, kein Befehl. */
+    private fun resources(): List<String> {
+        val r = host.resources()
+        val scanner = org.aetherlinux.runtime.process.InstanceProcesses(selfPid = android.os.Process.myPid(), signal = { _, _ -> })
+        return buildList {
+            add("Swap (gesamtes Gerät): belegt ${bytes(r.swapUsedBytes)} von ${bytes(r.swapTotalBytes)}")
+            add("App-Prozess PSS: ${bytes(r.appPssBytes)}; Prozesse der App-UID: ${r.uidProcesses ?: "nicht lesbar"}")
+            add("RLIMIT_NPROC: ${r.nprocLimit ?: "nicht lesbar"}; oom_score_adj: ${r.oomScoreAdj ?: "nicht lesbar"}")
+            add("Phantom-Prozess-Limit: Android-Standard 32 (nicht vom Gerät gelesen)")
+            add("Android-Exit-Gründe des App-Prozesses:")
+            addAll(host.exitReasons().ifEmpty { listOf("(keine oder nicht verfügbar)") }.map { "  $it" })
+            add("Desktop-Ereignisse:")
+            addAll(desktop.events.value.ifEmpty { listOf("(keine)") }.map { "  $it" })
+            instances.instances.value.forEach { instance ->
+                val usage = runCatching { scanner.scan(paths.rootfsDir(instance.id)) }.getOrNull() ?: return@forEach
+                if (!usage.isRunning) return@forEach
+                add("--- Prozesse ${instance.id}: ${usage.count} (+ Tracer), ${bytes(usage.memoryBytes)}")
+                usage.processes.forEach { p ->
+                    add("  ${p.pid} ${p.parentPid} ${if (p.isTracer) "proot" else p.role.title} ${p.name} ${bytes(p.memoryBytes)}${if (p.memoryIsPss) "" else " (RSS)"}")
+                }
+            }
+        }
     }
 
     private suspend fun compatibility(): List<String> {

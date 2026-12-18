@@ -25,8 +25,8 @@ The project documentation in `docs/`, `ARCHITECTURE.md`, `ROADMAP.md`, `SECURITY
 
 ## Download
 
-**Current version: 0.1.0-alpha.1** (first alpha, not published; see the
-[release document](docs/releases/0.1.0-alpha.1.md) for known issues and what is still
+**Current version: 0.1.0-alpha.6** (test build, not published; see the
+[release document](docs/releases/0.1.0-alpha.6.md) for known issues and what is still
 unconfirmed, and the [hardware test plan](docs/HARDWARE-TESTPLAN.md), which needs no ADB).
 
 No release has been published yet. Releases will appear on the GitHub Releases page with a signed

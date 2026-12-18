@@ -18,8 +18,9 @@ class InstanceProcessesTest {
         val root: File = tmp.newFolder("proc")
         val alive = LinkedHashMap<Int, String>()
 
-        fun add(pid: Int, ppid: Int, name: String, cmd: List<String>, start: Long = pid * 10L, pss: Long? = null, rss: Long = 100, maps: String = "", state: String = "S", utime: Long = 0, stime: Long = 0) {
+        fun add(pid: Int, ppid: Int, name: String, cmd: List<String>, start: Long = pid * 10L, pss: Long? = null, rss: Long = 100, maps: String = "", state: String = "S", utime: Long = 0, stime: Long = 0, env: List<String> = emptyList()) {
             val d = File(root, "$pid").apply { mkdirs() }
+            File(d, "environ").writeBytes(env.joinToString("\u0000", postfix = "\u0000").toByteArray())
             File(d, "stat").writeText("$pid ($name) $state $ppid 1 1 0 -1 0 0 0 0 0 $utime $stime 0 0 20 0 1 0 $start 1000 10")
             File(d, "cmdline").writeBytes(cmd.joinToString("\u0000", postfix = "\u0000").toByteArray())
             File(d, "status").writeText("Name:\t$name\nVmRSS:\t   $rss kB\n")
@@ -56,6 +57,35 @@ class InstanceProcessesTest {
         assertTrue(usage.processes.single { it.pid == 200 }.isTracer)
         assertEquals((2_000L + 3_000 + 500 + 1_000) * 1024, usage.memoryBytes)
         assertFalse(usage.processes.single { it.pid == 202 }.memoryIsPss)
+    }
+
+    @Test
+    fun classifiesDesktopSessionAndOrphansAndTerminatesOnlyDesktop() {
+        val proc = FakeProc()
+        val libs = "7f00 r-xp 0 0 0 $rootfs/usr/lib/libc.so.6\n"
+        proc.add(200, 1, "libproot.so", listOf("libproot.so", "--rootfs=$rootfs", "--bind=/data/x/display:/run/aether-display", "/usr/local/bin/aether-desktop", "session"))
+        proc.add(201, 200, "kwin_wayland", listOf("kwin_wayland"))
+        proc.add(300, 1, "libproot.so", listOf("libproot.so", "--rootfs=$rootfs", "/bin/bash"))
+        proc.add(301, 300, "bash", listOf("/bin/bash"))
+        // Gelöst von der Desktop-Sitzung (geerbte Umgebung) bzw. von einem beendeten Terminal
+        proc.add(400, 1, "at-spi-bus-launcher", listOf("at-spi-bus-launcher"), maps = libs, env = listOf("HOME=/home/aether", "AETHER_DISPLAY_DIR=/run/aether-display"))
+        proc.add(500, 1, "sleep", listOf("sleep", "1000"), maps = libs)
+        val sent = ArrayList<Int>()
+        val p = InstanceProcesses(proc.root, signal = { pid, _ -> sent += pid; proc.remove(pid) }, sleep = {})
+
+        val roles = p.scan(File(rootfs)).processes.associate { it.pid to it.role }
+        assertEquals(
+            mapOf(
+                200 to InstanceProcesses.Role.DESKTOP, 201 to InstanceProcesses.Role.DESKTOP,
+                300 to InstanceProcesses.Role.SESSION, 301 to InstanceProcesses.Role.SESSION,
+                400 to InstanceProcesses.Role.DESKTOP, 500 to InstanceProcesses.Role.ORPHAN,
+            ),
+            roles,
+        )
+        val result = p.terminate(File(rootfs), which = { it.role == InstanceProcesses.Role.DESKTOP })
+        assertTrue(result.success)
+        assertEquals(setOf(201, 400, 200), sent.toSet())
+        assertEquals(listOf(300, 301, 500), p.scan(File(rootfs)).processes.map { it.pid })
     }
 
     @Test

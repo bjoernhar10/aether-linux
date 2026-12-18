@@ -12,6 +12,10 @@ import java.io.File
  *     im RootFS liegt – das erfasst Daemons, die sich per Doppel-`fork`
  *     von ihrem Elternprozess gelöst haben und nun unter `init` hängen.
  *
+ * Jeder Prozess bekommt eine [Role] (ADR-046): Desktop-Sitzung (Tracer mit eingeblendetem
+ * Display-Verzeichnis oder Umgebungsvariable `AETHER_DISPLAY_DIR`), übrige Sitzung (Terminal,
+ * Autostart) oder verwaist (nur über Fall 3 gefunden, ohne Desktop-Kennung).
+ *
  * Android zeigt Apps in `/proc` nur Prozesse der eigenen UID (`hidepid`),
  * es werden also nie fremde Prozesse berührt. Vor jedem Signal wird die
  * Startzeit erneut verglichen, damit eine inzwischen wiederverwendete PID
@@ -25,6 +29,12 @@ class InstanceProcesses(
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    enum class Role(val title: String) {
+        DESKTOP("Desktop"),
+        SESSION("Terminal/Autostart"),
+        ORPHAN("verwaist"),
+    }
+
     data class GuestProcess(
         val pid: Int,
         val parentPid: Int,
@@ -40,6 +50,7 @@ class InstanceProcesses(
         val memoryIsPss: Boolean,
         /** Verbrauchte CPU-Zeit (utime + stime, Felder 14/15 von `stat`) in Clock-Ticks. */
         val cpuTicks: Long = 0,
+        val role: Role = Role.SESSION,
     )
 
     data class Usage(val processes: List<GuestProcess>) {
@@ -61,14 +72,23 @@ class InstanceProcesses(
             .filter { it.pid != selfPid }
         val byParent = raw.groupBy { it.parentPid }
         val members = LinkedHashMap<Int, Raw>()
-        val queue = ArrayDeque<Raw>()
-        raw.filter { isTracerFor(it.cmdline, root) }.forEach { queue += it }
-        raw.filter { it.pid !in members && belongsByFiles(it.pid, root) }.forEach { queue += it }
-        while (queue.isNotEmpty()) {
-            val p = queue.removeFirst()
-            if (members.put(p.pid, p) != null) continue
-            byParent[p.pid].orEmpty().forEach { if (it.pid !in members) queue += it }
+        val roles = HashMap<Int, Role>()
+        val queue = ArrayDeque<Pair<Raw, Role>>()
+        raw.filter { isTracerFor(it.cmdline, root) }
+            .forEach { queue += it to if (it.cmdline.any(::isDisplayBinding)) Role.DESKTOP else Role.SESSION }
+        // Tracer und ihre Nachfahren zuerst: was danach nur über Dateien gefunden wird, ist verwaist.
+        fun drain() {
+            while (queue.isNotEmpty()) {
+                val (p, role) = queue.removeFirst()
+                if (members.put(p.pid, p) != null) continue
+                roles[p.pid] = role
+                byParent[p.pid].orEmpty().forEach { if (it.pid !in members) queue += it to role }
+            }
         }
+        drain()
+        raw.filter { it.pid !in members && belongsByFiles(it.pid, root) }
+            .forEach { queue += it to if (hasDisplayEnvironment(it.pid)) Role.DESKTOP else Role.ORPHAN }
+        drain()
         return Usage(
             members.values.sortedBy { it.pid }.map { r ->
                 val (mem, pss) = if (withMemory) memoryOf(r.pid) else 0L to false
@@ -82,6 +102,7 @@ class InstanceProcesses(
                     memoryBytes = mem,
                     memoryIsPss = pss,
                     cpuTicks = r.cpuTicks,
+                    role = roles.getValue(r.pid),
                 )
             },
         )
@@ -93,18 +114,24 @@ class InstanceProcesses(
      * an alles Verbliebene inklusive der PRoot-Tracer. Zuletzt wird noch
      * einmal geprüft.
      */
-    fun terminate(rootfs: File, graceMillis: Long = 5_000, killWaitMillis: Long = 2_000): TerminationResult {
-        val initial = scan(rootfs, withMemory = false).processes
+    fun terminate(
+        rootfs: File,
+        graceMillis: Long = 5_000,
+        killWaitMillis: Long = 2_000,
+        /** Nur diese Prozesse (z. B. Reste der Desktop-Sitzung); Standard: alle. */
+        which: (GuestProcess) -> Boolean = { true },
+    ): TerminationResult {
+        val initial = scan(rootfs, withMemory = false).processes.filter(which)
         if (initial.isEmpty()) return TerminationResult(0, 0, emptyList())
         initial.filterNot { it.isTracer }.forEach { send(it, SIGTERM) }
         // Ohne Gastprogramme (nur Tracer übrig) die Tracer direkt beenden.
         if (initial.all { it.isTracer }) initial.forEach { send(it, SIGTERM) }
-        var remaining = waitUntilGone(rootfs, initial, graceMillis)
+        var remaining = waitUntilGone(rootfs, initial, graceMillis, which)
         var killed = 0
         if (remaining.isNotEmpty()) {
             // Gastprogramme zuerst, Tracer zuletzt
             remaining.sortedBy { it.isTracer }.forEach { if (send(it, SIGKILL)) killed++ }
-            remaining = waitUntilGone(rootfs, initial, killWaitMillis)
+            remaining = waitUntilGone(rootfs, initial, killWaitMillis, which)
         }
         return TerminationResult(terminated = initial.size - remaining.size, killed = killed, remaining = remaining)
     }
@@ -114,10 +141,15 @@ class InstanceProcesses(
      * zeigt. Die Ausgangsliste zählt mit, weil ein Prozess, dessen Eltern
      * beendet wurden, sonst aus der Nachfahren-Kette fallen könnte.
      */
-    private fun waitUntilGone(rootfs: File, initial: List<GuestProcess>, timeoutMillis: Long): List<GuestProcess> {
+    private fun waitUntilGone(
+        rootfs: File,
+        initial: List<GuestProcess>,
+        timeoutMillis: Long,
+        which: (GuestProcess) -> Boolean,
+    ): List<GuestProcess> {
         val deadline = clock() + timeoutMillis
         while (true) {
-            val scanned = scan(rootfs, withMemory = false).processes
+            val scanned = scan(rootfs, withMemory = false).processes.filter(which)
             val stillAlive = initial.filter { p -> scanned.none { it.pid == p.pid } && isSameProcess(p) }
             val left = (scanned + stillAlive).filterNot { isZombie(it.pid) }
             if (left.isEmpty() || clock() >= deadline) return left
@@ -169,6 +201,13 @@ class InstanceProcesses(
         return false
     }
 
+    /** Bind-Mount des Display-Verzeichnisses der Desktop-Sitzung (`--bind=<host>:/run/aether-display`). */
+    private fun isDisplayBinding(arg: String): Boolean = arg.startsWith("--bind=") && arg.endsWith(":$DISPLAY_DIR")
+
+    private fun hasDisplayEnvironment(pid: Int): Boolean = runCatching {
+        File(procRoot, "$pid/environ").readBytes().toString(Charsets.UTF_8).split('\u0000').any { it.startsWith("AETHER_DISPLAY_DIR=") }
+    }.getOrDefault(false)
+
     private fun belongsByFiles(pid: Int, root: String): Boolean {
         val prefix = "$root/"
         val cwd = runCatching { File(procRoot, "$pid/cwd").toPath().toRealPath().toString() }.getOrNull()
@@ -215,6 +254,7 @@ class InstanceProcesses(
         }
 
         private const val POLL_MILLIS = 100L
+        private const val DISPLAY_DIR = "/run/aether-display"
         private const val MAX_COMMAND = 200
     }
 }

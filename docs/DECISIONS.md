@@ -973,3 +973,75 @@ ist absolut). Pointer Capture verlangt Fensterfokus.
 **Ergebnisse (Test-Host, nicht Gerät):** Kopie eines 1920×1200-Bildes aus dem gemappten Puffer
 1,0–1,3 ms gegen 2–6 ms für die Raw-Umrechnung derselben Pixel (Host-JVM x86-64, ohne die 9,2 MB
 Socketübertragung von Raw). Funktionsnachweise: TESTLOG T-49. Latenz auf dem Gerät **nicht gemessen**.
+
+## ADR-046 – Ressourcen: Messwerte richtig zuordnen, schlanke Plasma-Sitzung, Prozessverwaltung
+**Status:** angenommen (0.1.0-alpha.6); **auf dem Zielgerät nicht getestet**.
+
+**Kontext:** Auf dem Tablet zeigte Fastfetch 5,33 von 6,72 GiB RAM (79 %) und 3 von 3 GiB Swap
+belegt; Aether zeigte „Android-Limit systemweit 32“. Zu klären war, was davon die Linux-Instanz
+betrifft und ob Android den Start grafischer Programme verhindert.
+
+**Zuordnung der Werte:**
+
+| Wert | Quelle | Betrifft |
+|---|---|---|
+| RAM 5,33/6,72 GiB (Fastfetch, `free`) | `/proc/meminfo` des Kernels – PRoot zeigt das echte `/proc` | **gesamtes Gerät** (alle Apps, System, Kernel) |
+| Swap 3/3 GiB | `/proc/meminfo`, auf Android zram | **gesamtes Gerät**; voller zram ist auf Android üblich und allein kein Fehler |
+| „Android-Limit 32“ | Konstante in der App (`ProcessSupervisor.ANDROID_PHANTOM_PROCESS_LIMIT`), **nicht vom Gerät gelesen** | Kindprozesse **aller Apps zusammen** (AOSP `DEFAULT_MAX_PHANTOM_PROCESSES = 32`, per `DeviceConfig` änderbar) |
+| Speicher der Instanz | PSS je Gastprozess aus `/proc/<pid>/smaps_rollup` | nur Aether Linux |
+| Speicher der App | `Debug.getPss()` | nur der App-Prozess |
+
+Der bisherige Text „systemweit“ war missverständlich; die Übersicht trennt jetzt Gerät, App und
+Instanz, und die Kachel „Arbeitsspeicher“ zeigt den Balken der Instanz statt der Gerätebelegung.
+
+**Verhindert Android den Start?** Nein, nicht beim Start: `fork`/`exec` gelingen. Android beendet
+danach:
+- **Phantom-Process-Killer** (Android 12+, `PhantomProcessList.trimPhantomProcessesIfNecessary`):
+  übersteigen die Kindprozesse aller Apps 32, werden die überzähligen per SIGKILL beendet, sortiert
+  nach der oom-Priorität ihrer App (Hintergrund-Apps zuerst, bei Gleichstand die jüngsten). Er
+  beendet außerdem Kindprozesse mit übermäßiger CPU-Last im Hintergrund. Auf Android 14+ in den
+  Entwickleroptionen abschaltbar („Disable child process restrictions“), ohne ADB.
+- **Low Memory Killer (lmkd)** beendet bei Speicherdruck ganze Apps nach `oom_score_adj`; der
+  Foreground Service hält Aether in einer günstigen Klasse.
+Folge: Ein GUI-Programm startet, verschwindet aber kurz danach, wenn die Grenze überschritten ist –
+oder es trifft einen anderen Prozess der Sitzung (KWin, Plasma-Shell), der jünger ist.
+
+**Messung (Host, qemu-user, Plasma 6 im Leerlauf):** vorher 29 Gastprozesse plus PRoot-Tracer;
+mit schlanker Sitzung **14**. Entfallen: AT-SPI (Bus-Launcher, Registry, eigener D-Bus-Daemon),
+kaccess, PowerDevil, xembedsniproxy, gmenudbusmenuproxy, Polkit-Agent. Im Leerlauf liefen außerdem
+kactivitymanagerd, die xdg-Portale und ein kioworker nicht mehr; sie sind per D-Bus aktivierbar und
+starten bei Bedarf. Speicher-
+werte unter qemu (RSS des Emulators) sind nicht auf das Gerät übertragbar und werden nicht genannt.
+
+**Entscheidung:**
+- **Schlanke Sitzung** (Standard an, `SERVICES=minimal`): Autostart-Einträge mit `Hidden=true` und
+  Markierung `X-Aether-Managed=true` in `~/.config/autostart`, kded-Module ohne Funktion im
+  Container (`donationmessage`, `geotimezoned`, `oom_notifier`, `smbwatcher`, `remotenotifier`,
+  `wpad_detector`, `devicenotifications`) mit `autoload=false`, und eine Nutzerdatei
+  `org.a11y.Bus.service` mit `Exec=/bin/false`, damit Qt-Programme den AT-SPI-Bus nicht per
+  D-Bus-Aktivierung nachstarten. Ausschalten entfernt nur die markierten Dateien und Schlüssel.
+  Nachteil: keine Bildschirmleser-Unterstützung in der Sitzung.
+- **Effekte** (`EFFECTS=off|reduced|full`, KWin `[Plugins]`): reduziert schaltet Weichzeichnen und
+  Kontrast ab (auf llvmpipe teuer), aus schaltet zusätzlich alle Übergänge ab, voll löscht die
+  Schlüssel (KDE-Standard).
+- **Dateiindizierung** (Baloo) wird bei jedem Start nach der Einstellung gesetzt (Standard aus).
+- **Profile:** Akku sparen = bis 1280×800, Rendern mit 75 %, 15 fps, Effekte aus; Ausgewogen =
+  bis 1920×1200, 30 fps, Effekte reduziert; Leistung = Bildschirmauflösung, 60 fps, alle Effekte.
+  Grafik bleibt „Automatisch“: VirGL nur nach bestandenem Selbsttest (ADR-044).
+- **Prozessverwaltung:** Gastprozesse werden nach Rolle eingeordnet (Desktop: Tracer mit
+  eingeblendetem Display-Verzeichnis oder Umgebung `AETHER_DISPLAY_DIR`; Terminal/Autostart;
+  verwaist: nur über RootFS-Dateien gefunden). Nach jedem Ende der Desktop-Sitzung beendet die App
+  verbliebene Desktop-Prozesse (SIGTERM, 3 s, SIGKILL; PID-Wiederverwendung geprüft), Terminals
+  bleiben unberührt. Startet der Desktop nicht in 5 min, gilt er als fehlgeschlagen und wird
+  beendet (vorher blieb er für immer „Startet“). Exit 128+n wird als Signal n gemeldet (137 =
+  SIGKILL, möglicherweise Android). Der Viewer verbindet höchstens 6 Mal in Folge automatisch neu.
+  Einen automatischen Neustart des Desktops gibt es weiterhin nicht (keine Neustartschleife).
+- **Diagnose:** Übersicht und Diagnosebericht zeigen RAM und Swap des Geräts, PSS der App,
+  Prozesse und PSS der Instanz je Rolle, CPU der Instanz, Zahl der Prozesse der App-UID,
+  RLIMIT_NPROC, `oom_score_adj`, Desktop-Backend, Renderer, Startauflösung, Desktop-Ereignisse und
+  Androids Exit-Gründe der App (`getHistoricalProcessExitReasons`, ab Android 11).
+
+**Nicht möglich ohne Root/ADB (bleibt Einschränkung):** den Wert von `max_phantom_processes` oder
+den Schalter des Killers lesen oder ändern; Gesamt-CPU des Geräts (`/proc/stat` ist gesperrt);
+Prozesse anderer Apps sehen; Beendigungen einzelner Kindprozesse durch Android von außen erkennen
+(sie erscheinen nur als Signal-Exit bzw. fehlende Prozesse).

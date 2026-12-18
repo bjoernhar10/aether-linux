@@ -129,6 +129,18 @@ wird der Desktop aus Openbox, tint2 und KDE-Anwendungen.
 | E35 | Zu einer anderen App wechseln, 2 min warten, zurück | Bild erscheint wieder ohne Fehlermeldung (automatische Wiederverbindung) |
 | E36 | *Einstellungen → Desktop → Bildqualität: Schnell (50 %)*, Desktop neu starten; Bedienung mit Hoch vergleichen | Unschärfer, Bedienung spürbar flüssiger? – Eindruck notieren |
 
+### Ressourcen und Profile (0.1.0-alpha.6, ADR-046)
+
+| Nr. | Schritt | Erwartet / notieren |
+|---|---|---|
+| E37 | Plasma starten, 2 min warten; Übersicht → Runtime: „Linux: Desktop“, „Prozesse der App“, „Aether-App (PSS)“, „RAM/Swap Gerät“ | Werte notieren; Desktop-Prozesse etwa 14–20 |
+| E38 | Wie E37 mit *Einstellungen → Desktop → Schlanke Sitzung* aus, Desktop neu starten | Prozesszahl notieren (erwartet höher, ca. 30) |
+| E39 | Profil „Akku sparen“, Desktop neu starten; Fensteröffnen/-schließen beobachten; dann „Leistung“ | Akku sparen: keine Übergänge, kein Weichzeichnen; Leistung: Animationen, Weichzeichnen im Startmenü |
+| E40 | Desktop + 3 Terminals + Dolphin, Kate, Konsole, Systemeinstellungen öffnen | Verschwindet ein Fenster? „Erkannte Beendigungen“ und „Prozesse der App“ notieren |
+| E41 | Wie E40 mit Entwickleroptionen → „Disable child process restrictions“ an (Android 14+) | Bleiben alle Fenster offen? |
+| E42 | Desktop beenden, 10 s warten | Übersicht: „Linux: Desktop“ verschwindet; Terminals laufen weiter |
+| E43 | Diagnosebericht exportieren | Abschnitt „Ressourcen, Prozesse und Beendigungen“ mit Prozessliste vorhanden |
+
 ## F – Maus, Touchpad, Touch
 
 | Nr. | Schritt | Erwartet |

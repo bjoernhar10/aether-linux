@@ -10,6 +10,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,16 @@ enum class DesktopSessionType(val key: String, val title: String) {
  */
 enum class RenderBackend(val key: String) { SOFTWARE("software"), VIRGL("virgl") }
 
+/**
+ * KWin-Effekte der Plasma-Sitzung (ADR-046). OFF: alle Übergänge und Weichzeichnen aus;
+ * REDUCED: nur die teuren Effekte (Weichzeichnen, Kontrast) aus; FULL: KDE-Standard.
+ */
+enum class DesktopEffects(val key: String, val title: String) {
+    OFF("off", "Aus"),
+    REDUCED("reduced", "Reduziert"),
+    FULL("full", "Voll (KDE-Standard)"),
+}
+
 /** Einstellungen, die beim Start der Sitzung gelten (Auflösung folgt danach per RFB). */
 data class DesktopOptions(
     val audio: Boolean = false,
@@ -53,6 +64,11 @@ data class DesktopOptions(
     val animations: Boolean = false,
     val session: DesktopSessionType = DesktopSessionType.PLASMA,
     val render: RenderBackend = RenderBackend.SOFTWARE,
+    val effects: DesktopEffects = DesktopEffects.REDUCED,
+    /** Dateiindizierung (Baloo); kostet CPU und Speicher, im Container selten nötig. */
+    val indexing: Boolean = false,
+    /** Plasma ohne Barrierefreiheits-, Energie- und Tray-Proxy-Dienste (ADR-046). */
+    val slimServices: Boolean = true,
 ) {
     init {
         require(KEYMAP.matches(keymap)) { "invalid keymap: $keymap" }
@@ -143,7 +159,9 @@ class DesktopSession(
                 _state.value = DesktopState.Failed("Start fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")
                 return@launch
             }
-            val watcher = launch { awaitReady(mode) }
+            val session = coroutineContext
+            // Nicht bereit: kein ewiges „Startet“ mit laufenden Prozessen, sondern Fehler und Ende.
+            val watcher = launch { if (!awaitReady(mode)) session.cancel() }
             events.collect { event ->
                 when (event) {
                     is ProcessEvent.Stdout -> append(event.line)
@@ -153,6 +171,7 @@ class DesktopSession(
                         val r = event.result
                         _state.value = when {
                             _state.value == DesktopState.Stopping -> DesktopState.Stopped
+                            _state.value is DesktopState.Failed -> _state.value
                             r.launchError != null -> DesktopState.Failed("Start fehlgeschlagen: ${r.launchError}")
                             r.exitCode == 0 -> DesktopState.Stopped
                             else -> DesktopState.Failed(failureText(r.exitCode))
@@ -191,16 +210,27 @@ class DesktopSession(
         start(mode, options)
     }
 
-    private suspend fun awaitReady(mode: DisplayMode) {
+    /** false: nicht rechtzeitig bereit – die Sitzung ist dann als Fehler markiert und soll enden. */
+    private suspend fun awaitReady(mode: DisplayMode): Boolean {
         val ready = File(displayDirectory, READY)
         // Erster Start eines Gerätes ist langsam (Schriftarten-Cache, D-Bus-Aktivierung).
-        withTimeoutOrNull(5.minutes) {
+        withTimeoutOrNull(READY_TIMEOUT) {
             while (!(ready.exists() && socketFile.exists())) delay(200.milliseconds)
         } ?: run {
-            append("Sitzung nicht rechtzeitig bereit")
-            return
+            append("Sitzung nicht rechtzeitig bereit – wird beendet")
+            _state.value = DesktopState.Failed(
+                "Desktop wurde nicht innerhalb von ${READY_TIMEOUT.inWholeMinutes} Minuten bereit; Sitzung beendet – siehe Desktop-Diagnose",
+            )
+            try {
+                File(displayDirectory, STOP).writeText("")
+            } catch (_: java.io.IOException) {
+            }
+            // Geordnetes Ende abwarten (beendet diesen Watcher), sonst wird der Prozessbaum abgebrochen.
+            delay(30.seconds)
+            return false
         }
         if (_state.value == DesktopState.Starting) _state.value = DesktopState.Running(mode)
+        return true
     }
 
     private fun prepareDirectory(mode: DisplayMode, options: DesktopOptions, pw: String) {
@@ -235,6 +265,8 @@ class DesktopSession(
         4 -> "X11-Autorisierung (xauth) oder Bau der Plasma-Hilfsprogramme fehlgeschlagen – siehe session.log"
         5 -> "Anzeige-Server (Xvnc bzw. KWin/Plasma-Brücke) konnte nicht starten – siehe Desktop-Diagnose"
         null -> "Sitzung abgebrochen"
+        // 128 + Signal: von außen beendet, z. B. SIGKILL (9) durch Android (Phantom-Prozess-Limit, Speichermangel).
+        in 129..192 -> "Sitzung durch Signal ${exit - 128} beendet${if (exit == 137) " (SIGKILL – möglicherweise durch Android)" else ""}"
         else -> "Sitzung beendet mit Code $exit"
     } + (_log.value.lastOrNull()?.let { " ($it)" } ?: "")
 
@@ -247,6 +279,7 @@ class DesktopSession(
         const val XAUTHORITY = "xauthority"
         const val AUDIO_FIFO = "audio.fifo"
         private const val MAX_LOG = 200
+        private val READY_TIMEOUT = 5.minutes
 
         /** Inhalt von `session.conf`; das Gast-Skript liest nur geprüfte Schlüssel. */
         fun sessionConfig(mode: DisplayMode, options: DesktopOptions): String = buildString {
@@ -259,6 +292,9 @@ class DesktopSession(
             append("ANIMATIONS=").append(if (options.animations) 1 else 0).append('\n')
             append("SESSION=").append(options.session.key).append('\n')
             append("RENDER=").append(options.render.key).append('\n')
+            append("EFFECTS=").append(options.effects.key).append('\n')
+            append("INDEXING=").append(if (options.indexing) 1 else 0).append('\n')
+            append("SERVICES=").append(if (options.slimServices) "minimal" else "full").append('\n')
         }
     }
 }

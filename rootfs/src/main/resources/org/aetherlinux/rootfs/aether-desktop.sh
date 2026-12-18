@@ -44,6 +44,7 @@ log() { printf '[aether-desktop] %s\n' "$*" >&2; }
 
 # ---- Konfiguration (kein "source": nur geprüfte Schlüssel und Werte) ----------
 WIDTH=1280 HEIGHT=800 DPI=96 AUDIO=0 KEYMAP=de DISPLAY_NUMBER=1 RENDER=software FPS=30 ANIMATIONS=0 SESSION=openbox
+EFFECTS=reduced INDEXING=0 SERVICES=minimal
 read_config() {
     local file="$D/session.conf" key value
     [ -f "$file" ] || return 0
@@ -58,6 +59,9 @@ read_config() {
             FPS) [[ "$value" =~ ^[0-9]{1,2}$ ]] && FPS="$value" ;;
             ANIMATIONS) [[ "$value" =~ ^[01]$ ]] && ANIMATIONS="$value" ;;
             SESSION) [[ "$value" =~ ^(plasma|openbox)$ ]] && SESSION="$value" ;;
+            EFFECTS) [[ "$value" =~ ^(off|reduced|full)$ ]] && EFFECTS="$value" ;;
+            INDEXING) [[ "$value" =~ ^[01]$ ]] && INDEXING="$value" ;;
+            SERVICES) [[ "$value" =~ ^(minimal|full)$ ]] && SERVICES="$value" ;;
         esac
     done < "$file"
     [ "$WIDTH" -ge 320 ] && [ "$WIDTH" -le 8192 ] || WIDTH=1280
@@ -211,12 +215,14 @@ clock_padding = 6 0
 EOF
     # KDE-Anwendungen: Breeze, deutsches Layout, keine Dateiindizierung (Leistung).
     [ -f "$HOME/.config/kdeglobals" ] || printf '[General]\nColorScheme=BreezeDark\n\n[Icons]\nTheme=breeze-dark\n\n[KDE]\nwidgetStyle=Breeze\n' > "$HOME/.config/kdeglobals"
-    [ -f "$HOME/.config/baloofilerc" ] || printf '[Basic Settings]\nIndexing-Enabled=false\n' > "$HOME/.config/baloofilerc"
     # Animationen folgen dem Leistungsprofil der App: llvmpipe rendert jedes
     # Zwischenbild auf der CPU. Nur dieser eine Schlüssel wird gesetzt.
     if command -v kwriteconfig6 >/dev/null 2>&1; then
         kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor "$([ "$ANIMATIONS" = 1 ] && echo 1 || echo 0)" ||
             log "AnimationDurationFactor nicht gesetzt"
+        # Dateiindizierung (Baloo) folgt der App-Einstellung, Standard aus.
+        kwriteconfig6 --file baloofilerc --group "Basic Settings" --key Indexing-Enabled "$([ "$INDEXING" = 1 ] && echo true || echo false)" ||
+            log "Indizierung nicht gesetzt"
     fi
 }
 
@@ -283,6 +289,54 @@ write_plasma_defaults() {
     kw kxkbrc Layout Use true
     kw kxkbrc Layout LayoutList "$layout"
     kw kxkbrc Layout VariantList "$variant"
+}
+
+# ---- Plasma-Ressourcenprofil (ADR-046) ---------------------------------------------------
+# Effekte von KWin: "heavy" kosten auf llvmpipe pro Bild viel (Weichzeichnen), "light" sind
+# Übergänge. off = alle aus, reduced = heavy aus, full = KDE-Standard (Schlüssel gelöscht).
+HEAVY_EFFECTS=(blur contrast backgroundcontrast)
+LIGHT_EFFECTS=(slidingpopups fadingpopups fade scale squash slide dialogparent dimscreen maximize
+    fullscreen frozenapp windowaperture login logout sessionquit fadedesktop startupfeedback kscreen)
+# Hintergrunddienste, die in PRoot ohne Nutzen sind: Barrierefreiheit (AT-SPI, kaccess),
+# Energieverwaltung (verwaltet Android), Tray-Proxys für alte X11-Programme, Polkit (kein polkitd).
+SLIM_AUTOSTART=(at-spi-dbus-bus kaccess powerdevil xembedsniproxy gmenudbusmenuproxy polkit-kde-authentication-agent-1)
+# kded-Module ohne Funktion im Container (Spendenhinweis, Zeitzone per Netz, Samba, Proxy-Suche …).
+SLIM_KDED=(donationmessage geotimezoned oom_notifier smbwatcher remotenotifier wpad_detector devicenotifications)
+SLIM_MARK="X-Aether-Managed=true"
+
+write_plasma_profile() {
+    local e name file a11y="$HOME/.local/share/dbus-1/services/org.a11y.Bus.service"
+    for e in "${HEAVY_EFFECTS[@]}" "${LIGHT_EFFECTS[@]}"; do
+        kwriteconfig6 --file kwinrc --group Plugins --key "${e}Enabled" --delete
+    done
+    case "$EFFECTS" in
+        off) for e in "${HEAVY_EFFECTS[@]}" "${LIGHT_EFFECTS[@]}"; do kw kwinrc Plugins "${e}Enabled" false; done ;;
+        reduced) for e in "${HEAVY_EFFECTS[@]}"; do kw kwinrc Plugins "${e}Enabled" false; done ;;
+    esac
+    mkdir -p "$HOME/.config/autostart" "${a11y%/*}"
+    if [ "$SERVICES" = minimal ]; then
+        for name in "${SLIM_AUTOSTART[@]}"; do
+            file="$HOME/.config/autostart/$name.desktop"
+            # Eigene Einträge der Nutzerin oder des Nutzers bleiben unangetastet.
+            [ -f "$file" ] && ! grep -qx "$SLIM_MARK" "$file" && continue
+            printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n%s\n' "$name" "$SLIM_MARK" > "$file"
+        done
+        for name in "${SLIM_KDED[@]}"; do kw kded5rc "Module-$name" autoload false; done
+        touch "$CONF_DIR/slim-kded"
+        # Qt-Programme starten den AT-SPI-Bus per D-Bus-Aktivierung; die Nutzerdatei überdeckt
+        # die des Systems und lässt die Aktivierung sofort scheitern (Programme laufen ohne).
+        [ -f "$a11y" ] && ! grep -qx "# $SLIM_MARK" "$a11y" ||
+            printf '# %s\n[D-BUS Service]\nName=org.a11y.Bus\nExec=/bin/false\n' "$SLIM_MARK" > "$a11y"
+    else
+        grep -lx "$SLIM_MARK" "$HOME"/.config/autostart/*.desktop 2>/dev/null | xargs -r rm -f
+        [ -f "$a11y" ] && grep -qx "# $SLIM_MARK" "$a11y" && rm -f "$a11y"
+        if [ -f "$CONF_DIR/slim-kded" ]; then
+            for name in "${SLIM_KDED[@]}"; do
+                kwriteconfig6 --file kded5rc --group "Module-$name" --key autoload --delete
+            done
+            rm -f "$CONF_DIR/slim-kded"
+        fi
+    fi
 }
 
 # Skalierung aus der DPI der App: 96 dpi = 1, in Viertelschritten, höchstens 3.
@@ -445,6 +499,7 @@ plasma() {
     rm -f "$D/ready" "$D/stop" "$D/vnc.sock" "$D/session.pid" "$STATE_DIR/env" "$STATE_DIR/xauthority"
     write_defaults
     write_plasma_defaults
+    write_plasma_profile
     # Größenänderungen zur Laufzeit (eigene Modi, ADR-045) speichert KWin hier; sonst gälte beim
     # nächsten Start die alte Größe statt der aus session.conf.
     rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/kwinoutputconfig.json"
@@ -465,7 +520,7 @@ plasma() {
     done
     [ -S "$D/vnc.sock" ] || { log "Plasma liefert kein Bild (siehe bridge.log)"; shutdown_session; exit 5; }
     touch "$D/ready"
-    log "KDE Plasma bereit (${WIDTH}x${HEIGHT}, Skalierung $(plasma_scale), ${FPS} fps, Audio=$AUDIO)"
+    log "KDE Plasma bereit (${WIDTH}x${HEIGHT}, Skalierung $(plasma_scale), ${FPS} fps, Audio=$AUDIO, Effekte=$EFFECTS, Dienste=$SERVICES, Indizierung=$INDEXING)"
     watch_session
 }
 

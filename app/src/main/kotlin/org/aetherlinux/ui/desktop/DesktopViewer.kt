@@ -75,11 +75,12 @@ internal fun ViewerPane(
         password?.let { view?.connect(active.session.socketFile, it) }
     }
 
-    // Wiederverbindung: nach Trennung mit wachsender Pause (1 s … 10 s), solange die Sitzung läuft.
+    // Wiederverbindung: nach Trennung mit wachsender Pause (1 s … 10 s), solange die Sitzung läuft,
+    // höchstens MAX_RECONNECTS Mal in Folge (keine Endlosschleife) – danach nur per Knopf.
     LaunchedEffect(status, sessionState) {
         when (status) {
             is VncConnection.Status.Connected -> attempt = 0
-            is VncConnection.Status.Disconnected -> if (sessionState is DesktopState.Running) {
+            is VncConnection.Status.Disconnected -> if (sessionState is DesktopState.Running && attempt < MAX_RECONNECTS) {
                 delay(minOf(10_000L, 1_000L shl minOf(attempt, 4)))
                 attempt++
                 reconnect()
@@ -182,7 +183,10 @@ internal fun ViewerPane(
                 when (val s = status) {
                     VncConnection.Status.Connecting -> Text("Verbinde …", style = MaterialTheme.typography.bodySmall)
                     is VncConnection.Status.Disconnected -> OutlinedButton(onClick = { attempt = 0; reconnect() }) {
-                        Text("Getrennt – neu verbinden" + (s.error?.let { " ($it)" } ?: ""))
+                        Text(
+                            (if (attempt >= MAX_RECONNECTS) "Getrennt nach $attempt Versuchen – neu verbinden" else "Getrennt – neu verbinden") +
+                                (s.error?.let { " ($it)" } ?: ""),
+                        )
                     }
                     is VncConnection.Status.Connected -> Unit
                 }
@@ -294,3 +298,5 @@ private val SPECIAL_KEYS: List<Pair<String, Int>> = listOf(
     "Pos1" to Keysyms.HOME, "Ende" to Keysyms.END, "Bild↑" to Keysyms.PAGE_UP, "Bild↓" to Keysyms.PAGE_DOWN,
     "Einfg" to Keysyms.INSERT, "Entf" to Keysyms.DELETE,
 ) + (1..12).map { "F$it" to Keysyms.F1 + it - 1 } + listOf("Druck" to Keysyms.PRINT)
+
+private const val MAX_RECONNECTS = 6

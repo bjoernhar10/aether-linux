@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.aetherlinux.engine.desktop.DesktopCheck
 import org.aetherlinux.engine.desktop.DesktopOptions
 import org.aetherlinux.engine.desktop.DesktopSession
@@ -32,6 +34,7 @@ import org.aetherlinux.runtime.gpu.GpuInfoRunner
 import org.aetherlinux.runtime.gpu.GpuReport
 import org.aetherlinux.runtime.gpu.VirglServer
 import org.aetherlinux.runtime.linux.PackageProfiles
+import org.aetherlinux.runtime.process.InstanceProcesses
 import org.aetherlinux.runtime.proot.Binding
 import org.aetherlinux.storage.AppPaths
 
@@ -50,6 +53,10 @@ class DesktopManager(
     private val gpuInfo: GpuInfoRunner,
     /** VirGL-Server für RenderBackend.VIRGL (ADR-044); läuft nur zusammen mit der Sitzung. */
     private val virgl: VirglServer,
+    private val processes: InstanceProcesses = InstanceProcesses(
+        selfPid = android.os.Process.myPid(),
+        signal = { pid, sig -> android.os.Process.sendSignal(pid, sig) },
+    ),
 ) {
     /** Laufende oder zuletzt gestartete Sitzung. */
     data class Active(
@@ -81,10 +88,24 @@ class DesktopManager(
     val audioMuted: StateFlow<Boolean> = _audioMuted.asStateFlow()
     @Volatile private var lastGpuReport: Pair<GpuReport?, List<String>>? = null
 
+    private val _events = MutableStateFlow<List<String>>(emptyList())
+    /** Sitzungsereignisse (unerwartetes Ende, Startfehler, nachgeräumte Prozesse) für die Diagnose. */
+    val events: StateFlow<List<String>> = _events.asStateFlow()
+
+    private fun event(text: String) {
+        val time = java.time.LocalTime.now().withNano(0)
+        _events.value = (_events.value + "$time $text").takeLast(MAX_EVENTS)
+    }
+
     init {
         // Foreground Service genau so lange, wie eine Sitzung startet oder läuft.
         scope.launch {
+            var previous: DesktopState = DesktopState.Stopped
             state.collect { s ->
+                if (s is DesktopState.Failed && previous !is DesktopState.Failed) {
+                    event((if (previous is DesktopState.Running) "Desktop unerwartet beendet: " else "Desktop-Start fehlgeschlagen: ") + s.reason)
+                }
+                previous = s
                 when (s) {
                     DesktopState.Starting, is DesktopState.Running, DesktopState.Stopping -> foreground.acquire(FOREGROUND_KEY)
                     DesktopState.Stopped, is DesktopState.Failed -> foreground.release(FOREGROUND_KEY)
@@ -104,7 +125,10 @@ class DesktopManager(
                         lock.withLock {
                             val now = _active.value ?: return@withLock
                             val st = now.session.state.value
-                            if (st == DesktopState.Stopped || st is DesktopState.Failed) virgl.stop(virglSocket(now.instanceId))
+                            if (st == DesktopState.Stopped || st is DesktopState.Failed) {
+                                virgl.stop(virglSocket(now.instanceId))
+                                sweep(now.instanceId)
+                            }
                         }
                     }
                 }
@@ -237,6 +261,22 @@ class DesktopManager(
         }
     }
 
+    /**
+     * Reste der beendeten Sitzung (z. B. von D-Bus gestartete Dienste, die sich gelöst haben)
+     * beenden; Terminals und Autostart der Instanz bleiben unberührt. Nur unter [lock] aufrufen,
+     * damit keine neu startende Sitzung getroffen wird.
+     */
+    private suspend fun sweep(instanceId: String) = withContext(Dispatchers.IO) {
+        val rootfs = paths.rootfsDir(instanceId)
+        val left = runCatching { processes.scan(rootfs, withMemory = false).processes }.getOrDefault(emptyList())
+            .filter { it.role == InstanceProcesses.Role.DESKTOP }
+            .map { it.pid to it.startTime }.toSet()
+        if (left.isEmpty()) return@withContext
+        val r = processes.terminate(rootfs, graceMillis = 3_000, which = { (it.pid to it.startTime) in left })
+        event("Nach dem Desktop-Ende ${left.size} Restprozesse beendet" + (if (r.killed > 0) " (${r.killed} hart)" else "") +
+            (if (!r.success) ", ${r.remaining.size} laufen weiter" else ""))
+    }
+
     private suspend fun startVirgl(instanceId: String): Boolean {
         val dir = paths.displayDir(instanceId).toPath()
         Files.createDirectories(dir)
@@ -280,6 +320,7 @@ class DesktopManager(
 
     private companion object {
         const val FOREGROUND_KEY = "desktop"
+        const val MAX_EVENTS = 50
 
         /** Fünf Programme zu je höchstens 45 s plus Prüfungen. */
         val DIAGNOSE_TIMEOUT = 6.minutes

@@ -836,3 +836,26 @@ Alles auf dem Host, nicht auf dem Tablet; die Workflows liefen nicht auf GitHub.
 - Vollbuild `test lintDebug assembleDebug`: grün; Lint ohne neue Befunde in den geänderten Dateien.
 - Nicht ausgeführt: alles auf Android (Werkzeugleiste, Vollbild/Immersive, Mausfang, Touch, Drehen,
   Split-Screen, Wiederverbindung nach App-Wechsel, Latenz); Ziehen & Ablegen nicht gesondert getestet.
+
+### T-50 Ressourcen: schlanke Plasma-Sitzung, Prozessverwaltung, Diagnose (0.1.0-alpha.6) – Host, nicht Zielgerät
+
+- Manuelle Plasma-Sitzung (Gast Arch Linux ARM unter qemu-user, 1280×800, Leerlauf nach Bereitschaft
+  + 60 s bzw. + 150 s), Prozesse unterhalb des PRoot-Tracers gezählt: vorher 29, mit
+  `EFFECTS=off SERVICES=minimal INDEXING=0` **14** (bash ×2, sleep, dbus-run-session, dbus-daemon,
+  kwin_wayland_wrapper, kwin_wayland, Xwayland, aether-plasma-bridge, startplasma-wayland,
+  plasma_session, kded6, ksmserver, plasmashell). Autostart-Overrides und `kwinrc [Plugins]` wie
+  erwartet geschrieben; `org.a11y.Bus`-Aktivierung scheitert wie vorgesehen („Activated service
+  'org.a11y.Bus' failed“), keine neuen Fehlermeldungen in `session.log`. RSS-Werte unter qemu nicht
+  aussagekräftig, daher nicht angegeben.
+- `DesktopEndToEndTest` (Openbox a–e, Plasma f mit Standard `EFFECTS=reduced SERVICES=minimal`):
+  6/6 grün – Konsole über KRunner, 903 Shared-Memory-Rechtecke, Zwischenablage beide Richtungen,
+  Größenänderung 1280×800 → 1024×640, 0 Restprozesse nach dem Stopp.
+- Unit-Tests: Rollen-Einordnung (Desktop über Display-Bind-Mount und über geerbte Umgebung,
+  Terminal, verwaist) und gezieltes Beenden nur der Desktop-Prozesse (`InstanceProcessesTest`);
+  `/proc/meminfo`- und `/proc/self/limits`-Parser (`AppResourcesTest`); `session.conf` mit
+  EFFECTS/INDEXING/SERVICES (`DesktopSessionConfigTest`); Profile (`PerformanceProfileTest`).
+- AOSP-Quelltext geprüft (`PhantomProcessList`, `ActivityManagerConstants`): Standard 32, Kill nach
+  oom-Priorität der Eltern-App, jüngste zuerst.
+- Nicht ausgeführt: alles auf Android (Phantom-Process-Killer, LMK, Exit-Gründe, PSS-, Swap- und
+  Prozesswerte der Übersicht, Wirkung der Profile auf Akku und Bildrate). Der 5-Minuten-Startabbruch
+  und die Restprozess-Bereinigung der App sind nur durch Code und Unit-Test belegt, nicht end-to-end.

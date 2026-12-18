@@ -50,6 +50,7 @@ import org.aetherlinux.runtime.api.GuestUser
 import org.aetherlinux.desktop.ResolutionLimit
 import org.aetherlinux.desktop.TouchMode
 import org.aetherlinux.engine.desktop.DesktopCheck
+import org.aetherlinux.engine.desktop.DesktopEffects
 import org.aetherlinux.engine.desktop.DesktopOptions
 import org.aetherlinux.engine.desktop.DesktopState
 import org.aetherlinux.engine.desktop.DesktopSessionType
@@ -420,6 +421,18 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
             }
         }
         SwitchRow("Animationen in KDE-Anwendungen", settings.animations) { v -> store.update { it.copy(animations = v) } }
+        if (settings.session == DesktopSessionType.PLASMA) {
+            Text("Desktop-Effekte (KWin)", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DesktopEffects.entries.forEach { e ->
+                    FilterChip(selected = settings.effects == e, onClick = { store.update { it.copy(effects = e) } }, label = { Text(e.title) })
+                }
+            }
+            SwitchRow("Schlanke Sitzung (ohne Barrierefreiheit, Energieverwaltung, Tray-Proxys)", settings.slimServices) { v ->
+                store.update { it.copy(slimServices = v) }
+            }
+        }
+        SwitchRow("Dateiindizierung (Baloo)", settings.indexing) { v -> store.update { it.copy(indexing = v) } }
         SwitchRow("Auflösung folgt dem Fenster", settings.dynamicResolution) { v -> store.update { it.copy(dynamicResolution = v) } }
         SwitchRow("Touch als Trackpad (relativer Zeiger)", settings.touchMode == TouchMode.TRACKPAD) { v ->
             store.update { it.copy(touchMode = if (v) TouchMode.TRACKPAD else TouchMode.DIRECT) }
@@ -432,7 +445,7 @@ fun DesktopSettingsContent(store: DesktopSettingsStore, modifier: Modifier = Mod
             }
         }
         Text(
-            "Grafik, Skalierung, Bildrate, Animationen, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
+            "Grafik, Skalierung, Bildrate, Animationen, Effekte, Dienste, Indizierung, Belegung und Audio gelten ab dem nächsten Start der Sitzung.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
